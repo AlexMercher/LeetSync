@@ -1051,9 +1051,6 @@ class NewSolutionView(QWidget):
 
         if result.success:
             self._set_sync_status(f"✓  {result.message}", "success")
-            self.sync_panel.hide()
-
-            info = self._last_problem_info
 
             # Rebuild SQLite cache directly from disk state
             if self.state_manager and self.database_manager:
@@ -1063,8 +1060,7 @@ class NewSolutionView(QWidget):
                     if not db_res.success:
                         logging.warning("SQLite cache rebuild warning: %s", db_res.message)
 
-            self._last_creation_result = None
-            self._last_problem_info    = None
+            self._reset(force=True)
             self._update_duplicate_status()
         else:
             self._set_sync_status(f"✗  {result.message}", "error")
@@ -1174,9 +1170,9 @@ class NewSolutionView(QWidget):
 
     # ── Reset ─────────────────────────────────────────────────────────────────
 
-    def _reset(self) -> None:
-        """Resets the entire form. Warns if editor has unsaved code."""
-        if not self._warn_unsaved("Clear everything and start over?"):
+    def _reset(self, force: bool = False) -> None:
+        """Resets the entire form. Warns if editor has unsaved code unless force=True."""
+        if not force and not self._warn_unsaved("Clear everything and start over?"):
             return
 
         self._current_metadata     = None
@@ -1187,6 +1183,15 @@ class NewSolutionView(QWidget):
         self.lookup_input.clear()
         self.explanation_editor.clear()
         self.notes_editor.clear()
+        self._manual_number_input.clear()
+        self._manual_title_input.clear()
+        self._manual_slug_input.clear()
+        self._manual_url_input.clear()
+        self._manual_difficulty_combo.setCurrentIndex(0)
+        self.preview_number.setText("")
+        self.preview_title.setText("")
+        self.preview_slug.setText("")
+        self.preview_folder.setText("")
 
         # Clear editor without triggering modification flag
         self.code_editor.set_content("")
@@ -1267,38 +1272,6 @@ class NewSolutionView(QWidget):
             QMessageBox.StandardButton.No,
         )
         return reply == QMessageBox.StandardButton.Yes
-
-    # ── Reset ─────────────────────────────────────────────────────────────────
-
-    def _reset(self) -> None:
-        """Resets the entire form. Warns if editor has unsaved code."""
-        if not self._warn_unsaved("Clear everything and start over?"):
-            return
-
-        self._current_metadata     = None
-        self._last_creation_result = None
-        self._last_problem_info    = None
-        self._template_content     = ""
-
-        self.lookup_input.clear()
-        self.notes_editor.clear()
-
-        # Clear editor without triggering modification flag
-        self.code_editor.set_content("")
-
-        self.preview_card.hide()
-        self.lang_section.hide()
-        self.editor_section.hide()
-        self.notes_section.hide()
-        self.action_section.hide()
-        self.success_banner.hide()
-        self.sync_panel.hide()
-        self.sync_result_label.setText("")
-        self.status_label.hide()
-        self.manual_entry_section.hide()
-        self.create_btn.show()
-
-        self._select_language("python")
 
     # ── Utilities ─────────────────────────────────────────────────────────────
 

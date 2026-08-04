@@ -247,6 +247,61 @@ class TestPhase17B(unittest.TestCase):
         self.assertEqual(view._current_metadata.problem_slug, "trapping-rain-water")
         self.assertEqual(view._current_metadata.difficulty, "Hard")
 
+    def test_9_post_sync_form_reset_on_success_and_preservation_on_failure(self) -> None:
+        """Test that form resets ONLY after successful sync, and preserves values on sync failure."""
+        from views.new_solution_view import NewSolutionView
+        from core.repository_manager import PushResult
+        from PySide6.QtWidgets import QApplication
+        import sys
+
+        app = QApplication.instance() or QApplication(sys.argv)
+        tmpl_mock = MagicMock()
+        tmpl_mock.get_template.return_value = MagicMock(success=True, template=MagicMock(content=""))
+        view = NewSolutionView(
+            solution_manager=self.solution_manager,
+            metadata_manager=self.metadata_manager,
+            readme_manager=self.readme_manager,
+            template_manager=tmpl_mock,
+            repository_manager=self.repository_manager,
+            database_manager=self.database_manager,
+            state_manager=self.state_manager,
+            health_manager=self.health_manager,
+            repo_readme_manager=self.repo_readme_manager,
+        )
+        view.show()
+
+        # Populate form fields
+        view.lookup_input.setText("1")
+        view.explanation_editor.setPlainText("my algorithm")
+        view.notes_editor.setPlainText("my notes")
+        view.code_editor.set_content("int main() {}")
+        view._manual_number_input.setText("1")
+        view._manual_title_input.setText("Two Sum")
+
+        # 1. Failed sync must preserve every user value
+        view._on_sync_result(PushResult(success=False, message="Sync failed", remote="origin", branch="main", commit_hash="", error="Network error"))
+
+        self.assertEqual(view.lookup_input.text(), "1")
+        self.assertEqual(view.explanation_editor.toPlainText(), "my algorithm")
+        self.assertEqual(view.notes_editor.toPlainText(), "my notes")
+        self.assertEqual(view.code_editor.toPlainText(), "int main() {}")
+        self.assertEqual(view._manual_number_input.text(), "1")
+        self.assertEqual(view._manual_title_input.text(), "Two Sum")
+
+        # 2. Successful sync must reset every field to initial state
+        view._on_sync_result(PushResult(success=True, message="Sync successful", remote="origin", branch="main", commit_hash="12345", error=None))
+
+        self.assertEqual(view.lookup_input.text(), "")
+        self.assertEqual(view.explanation_editor.toPlainText(), "")
+        self.assertEqual(view.notes_editor.toPlainText(), "")
+        self.assertEqual(view.code_editor.toPlainText(), "")
+        self.assertEqual(view._manual_number_input.text(), "")
+        self.assertEqual(view._manual_title_input.text(), "")
+        self.assertIsNone(view._current_metadata)
+        self.assertFalse(view.preview_card.isVisible())
+        self.assertFalse(view.editor_section.isVisible())
+        self.assertEqual(view._selected_language, "python")
+
     def test_2_case_b_same_language_overwrite(self) -> None:
         """Test Case B: Overwriting Java leaves sibling solution.cpp and solution.py 100% untouched."""
         meta = ProblemMetadata(problem_number=3014, problem_title="Minimum Number of Pushes", problem_slug="minimum-number-of-pushes-to-type-word-i", difficulty="Easy", url="http://...")
