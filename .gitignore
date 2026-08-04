@@ -1,0 +1,126 @@
+# ===========================================================================
+# 1. Default Policy: Deny Everything (Firewall Approach)
+# ===========================================================================
+*
+
+# ===========================================================================
+# 2. Enable Directory Traversal
+# ===========================================================================
+!*/
+
+# ===========================================================================
+# 3. Whitelist Source Directories
+# ===========================================================================
+!core/
+!core/**
+!views/
+!views/**
+!ui/
+!ui/**
+!assets/
+!assets/**
+!config/
+!config/**
+!models/
+!models/**
+!tests/
+!tests/**
+
+# ===========================================================================
+# 4. Explicitly Whitelist Allowed Source Files & Assets
+# ===========================================================================
+!*.py
+!*.qss
+!*.svg
+!*.md
+!*.json
+!*.txt
+!*.toml
+!*.yaml
+!*.yml
+!*.ini
+!LICENSE
+!.gitignore
+
+# ===========================================================================
+# 5. Explicitly Deny Generated & Runtime Artifacts
+# ===========================================================================
+# Runtime & workspace directories
+workspace/
+workspace/**
+database/
+database/**
+logs/
+logs/**
+cache/
+cache/**
+temp/
+temp/**
+
+# Python bytecode & compilation cache
+__pycache__/
+__pycache__/**
+*.pyc
+*.pyo
+*.pyd
+
+# Test & linting caches
+.pytest_cache/
+.pytest_cache/**
+.mypy_cache/
+.mypy_cache/**
+.ruff_cache/
+.ruff_cache/**
+
+# Build outputs
+build/
+build/**
+dist/
+dist/**
+
+# Virtual environments
+venv/
+venv/**
+.venv/
+.venv/**
+env/
+env/**
+
+# IDE configurations
+.vscode/
+.vscode/**
+.idea/
+.idea/**
+.vs/
+.vs/**
+
+# Operating system files
+Thumbs.db
+.DS_Store
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment variables & secrets
+.env
+.env.*
+credentials.json
+
+# Generated screenshots, media, reports, and temporary files
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.log
+*.tmp
+*.temp
+*.bak
+
+test_solution_workspace/
+repository/
+config/settings.json
+

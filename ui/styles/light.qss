@@ -1,0 +1,586 @@
+/*
+ * light.qss – LeetSync Light Theme (Catppuccin Latte)
+ * =========================================================================
+ * All tokens are injected by ThemeManager via Python str.format_map().
+ * Token syntax: {{token_name}}
+ * =========================================================================
+ */
+
+/* ── Global Reset ─────────────────────────────────────────────────────── */
+
+* {{
+    font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    outline: none;
+}}
+
+/* ── Main Window ─────────────────────────────────────────────────────── */
+
+QMainWindow {{
+    background-color: {bg};
+}}
+
+QWidget {{
+    background-color: transparent;
+    color: {text};
+}}
+
+QDialog {{
+    background-color: {bg};
+    color: {text};
+}}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────── */
+
+#sidebar {{
+    background-color: {sidebar_bg};
+    border-right: 1px solid {border};
+}}
+
+#sidebar_logo_area {{
+    background-color: transparent;
+    border-bottom: 1px solid {border};
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+}}
+
+#app_name_label {{
+    font-size: 15px;
+    font-weight: 700;
+    color: {text};
+    letter-spacing: -0.3px;
+}}
+
+#app_subtitle_label {{
+    font-size: 10px;
+    color: {muted};
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}}
+
+#sidebar_version_label {{
+    font-size: 10px;
+    color: {muted};
+}}
+
+/* ── Navigation Buttons ──────────────────────────────────────────────── */
+
+#nav_button {{
+    background-color: transparent;
+    color: {muted};
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+#nav_button:hover {{
+    background-color: {surface_2};
+    color: {text};
+}}
+
+#nav_button[active="true"] {{
+    background-color: {primary}22;
+    color: {primary};
+    border-left: 3px solid {primary};
+    padding-left: 9px;
+}}
+
+#nav_button:focus {{
+    outline: none;
+    border: 1px solid {primary}88;
+}}
+
+/* ── Content Area ────────────────────────────────────────────────────── */
+
+#content_area {{
+    background-color: {bg};
+}}
+
+/* ── ScrollArea & Scrollbars ─────────────────────────────────────────── */
+
+QScrollArea {{
+    background: transparent;
+    border: none;
+}}
+
+QScrollBar:vertical {{
+    background-color: {surface_2};
+    width: 8px;
+    border-radius: 4px;
+    margin: 0;
+}}
+
+QScrollBar::handle:vertical {{
+    background-color: {border_hi};
+    border-radius: 4px;
+    min-height: 24px;
+}}
+
+QScrollBar::handle:vertical:hover {{
+    background-color: {muted};
+}}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {{
+    height: 0;
+    background: none;
+}}
+
+QScrollBar:horizontal {{
+    background-color: {surface_2};
+    height: 8px;
+    border-radius: 4px;
+    margin: 0;
+}}
+
+QScrollBar::handle:horizontal {{
+    background-color: {border_hi};
+    border-radius: 4px;
+    min-width: 24px;
+}}
+
+QScrollBar::handle:horizontal:hover {{
+    background-color: {muted};
+}}
+
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {{
+    width: 0;
+    background: none;
+}}
+
+/* ── Cards ───────────────────────────────────────────────────────────── */
+
+#card {{
+    background-color: {surface_1};
+    border: 1px solid {border};
+    border-radius: 10px;
+}}
+
+#card_elevated {{
+    background-color: {surface_1};
+    border: 1px solid {border_hi};
+    border-radius: 10px;
+}}
+
+#stat_card {{
+    background-color: {surface_1};
+    border: 1px solid {border};
+    border-radius: 12px;
+}}
+
+/* ── Labels ──────────────────────────────────────────────────────────── */
+
+#page_title {{
+    font-size: 30px;
+    font-weight: 800;
+    color: {text};
+    letter-spacing: -0.8px;
+}}
+
+#page_subtitle {{
+    font-size: 12px;
+    color: {muted};
+    line-height: 1.5;
+}}
+
+#section_header {{
+    font-size: 11px;
+    font-weight: 700;
+    color: {muted};
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+}}
+
+#card_title {{
+    font-size: 14px;
+    font-weight: 700;
+    color: {text};
+    letter-spacing: -0.2px;
+}}
+
+#muted_label {{
+    font-size: 12px;
+    color: {muted};
+}}
+
+#stat_value_label {{
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: -1px;
+}}
+
+#mono_label {{
+    font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+    font-size: 12px;
+    color: {muted};
+}}
+
+#count_badge_label {{
+    font-size: 12px;
+    font-weight: 600;
+    color: {muted};
+    background-color: {surface_2};
+    border-radius: 10px;
+    padding: 2px 8px;
+}}
+
+#divider {{
+    background-color: {border_hi};
+    max-height: 1px;
+    border: none;
+}}
+
+/* ── Buttons ─────────────────────────────────────────────────────────── */
+
+QPushButton {{
+    background-color: {surface_2};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 34px;
+}}
+
+QPushButton:hover {{
+    background-color: {border_hi};
+    color: {text};
+}}
+
+QPushButton:pressed {{
+    background-color: {border};
+}}
+
+QPushButton:disabled {{
+    background-color: {surface_1};
+    color: {muted};
+    border-color: {border};
+}}
+
+QPushButton:focus {{
+    border: 1px solid {primary}88;
+}}
+
+/* Primary Button */
+QPushButton[role="primary"] {{
+    background-color: {primary};
+    color: {dark_text};
+    border: none;
+    font-weight: 700;
+}}
+
+QPushButton[role="primary"]:hover {{
+    background-color: {primary_hover};
+}}
+
+QPushButton[role="primary"]:pressed {{
+    background-color: {primary_pressed};
+}}
+
+QPushButton[role="primary"]:disabled {{
+    background-color: {primary}66;
+    color: {dark_text}88;
+}}
+
+/* Success Button */
+QPushButton[role="success"] {{
+    background-color: {success};
+    color: {dark_text};
+    border: none;
+    font-weight: 700;
+}}
+
+QPushButton[role="success"]:hover {{
+    background-color: {success_hover};
+}}
+
+QPushButton[role="success"]:pressed {{
+    background-color: {success_pressed};
+}}
+
+/* Danger Button */
+QPushButton[role="danger"] {{
+    background-color: {error};
+    color: {dark_text};
+    border: none;
+    font-weight: 700;
+}}
+
+QPushButton[role="danger"]:hover {{
+    background-color: {error_hover};
+}}
+
+/* Ghost Button */
+QPushButton[role="ghost"] {{
+    background-color: transparent;
+    color: {muted};
+    border: 1px solid {border};
+}}
+
+QPushButton[role="ghost"]:hover {{
+    background-color: {surface_2};
+    color: {text};
+}}
+
+/* Pill Button (language selector) */
+QPushButton[role="pill"] {{
+    background-color: {surface_2};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 17px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 16px;
+    min-height: 34px;
+}}
+
+QPushButton[role="pill"]:hover {{
+    background-color: {border_hi};
+}}
+
+QPushButton[role="pill"][active="true"] {{
+    background-color: {primary};
+    color: {dark_text};
+    border: none;
+    font-weight: 700;
+}}
+
+/* ── Input Fields ────────────────────────────────────────────────────── */
+
+QLineEdit {{
+    background-color: {surface_2};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 8px;
+    padding: 0 12px;
+    font-size: 13px;
+    min-height: 38px;
+    selection-background-color: {primary}44;
+    selection-color: {text};
+}}
+
+QLineEdit:focus {{
+    border: 1px solid {primary};
+    background-color: {surface_2};
+}}
+
+QLineEdit:disabled {{
+    background-color: {surface_1};
+    color: {muted};
+    border-color: {border};
+}}
+
+/* Plain Text Editor (Notes) */
+QPlainTextEdit {{
+    background-color: {surface_2};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+    selection-background-color: {primary}44;
+    selection-color: {text};
+}}
+
+QPlainTextEdit:focus {{
+    border: 1px solid {primary};
+}}
+
+/* Code Editor (primary interaction area) */
+#code_editor {{
+    background-color: {sidebar_bg};
+    color: {text};
+    border: 2px solid {border};
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 13px;
+    font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Courier New", monospace;
+    line-height: 1.6;
+    selection-background-color: {primary}44;
+    selection-color: {text};
+}}
+
+#code_editor:focus {{
+    border: 2px solid {primary};
+    background-color: {sidebar_bg};
+}}
+
+/* Editor Toolbar */
+#editor_toolbar {{
+    background-color: {surface_2};
+    border: 1px solid {border};
+    border-bottom: none;
+    border-radius: 10px 10px 0 0;
+    padding: 4px 8px;
+}}
+
+
+/* ── ComboBox ────────────────────────────────────────────────────────── */
+
+QComboBox {{
+    background-color: {surface_2};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 8px;
+    padding: 0 12px;
+    min-height: 38px;
+    font-size: 13px;
+}}
+
+QComboBox:hover {{
+    border-color: {primary}88;
+}}
+
+QComboBox:focus {{
+    border: 1px solid {primary};
+}}
+
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    width: 28px;
+    border-left: 1px solid {border_hi};
+    border-radius: 0 8px 8px 0;
+    background-color: {surface_2};
+}}
+
+QComboBox::down-arrow {{
+    width: 10px;
+    height: 10px;
+    image: url(assets/icons/chevron-down.svg);
+}}
+
+QComboBox QAbstractItemView {{
+    background-color: {surface_1};
+    border: 1px solid {border_hi};
+    border-radius: 8px;
+    selection-background-color: {primary}33;
+    selection-color: {text};
+    outline: none;
+    padding: 4px;
+}}
+
+QComboBox QAbstractItemView::item {{
+    min-height: 30px;
+    padding: 4px 12px;
+    border-radius: 4px;
+}}
+
+/* ── CheckBox ────────────────────────────────────────────────────────── */
+
+QCheckBox {{
+    color: {text};
+    font-size: 13px;
+    spacing: 8px;
+}}
+
+QCheckBox::indicator {{
+    width: 18px;
+    height: 18px;
+    border: 1px solid {border_hi};
+    border-radius: 4px;
+    background-color: {surface_2};
+}}
+
+QCheckBox::indicator:hover {{
+    border-color: {primary};
+}}
+
+QCheckBox::indicator:checked {{
+    background-color: {primary};
+    border-color: {primary};
+    image: url(assets/icons/check.svg);
+}}
+
+/* ── Progress Bar ────────────────────────────────────────────────────── */
+
+QProgressBar {{
+    background-color: {surface_2};
+    border: none;
+    border-radius: 4px;
+    height: 6px;
+    text-align: center;
+    color: transparent;
+}}
+
+QProgressBar::chunk {{
+    background-color: {primary};
+    border-radius: 4px;
+}}
+
+/* ── Group Box ───────────────────────────────────────────────────────── */
+
+QGroupBox {{
+    background-color: {surface_1};
+    border: 1px solid {border};
+    border-radius: 10px;
+    margin-top: 10px;
+    padding-top: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: {muted};
+}}
+
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 14px;
+    top: -6px;
+    padding: 0 4px;
+    background-color: {surface_1};
+    color: {muted};
+    letter-spacing: 0.5px;
+}}
+
+/* ── Status Banners ──────────────────────────────────────────────────── */
+
+#banner_success {{
+    background-color: {success}22;
+    border: 1px solid {success}88;
+    border-radius: 8px;
+}}
+
+#banner_error {{
+    background-color: {error}22;
+    border: 1px solid {error}88;
+    border-radius: 8px;
+}}
+
+#banner_warning {{
+    background-color: {warning}22;
+    border: 1px solid {warning}88;
+    border-radius: 8px;
+}}
+
+#banner_info {{
+    background-color: {primary}22;
+    border: 1px solid {primary}88;
+    border-radius: 8px;
+}}
+
+/* ── Message Box ────────────────────────────────────────────────────── */
+
+QMessageBox {{
+    background-color: {bg};
+    color: {text};
+}}
+
+QMessageBox QPushButton {{
+    min-width: 80px;
+}}
+
+/* ── Tool Tip ────────────────────────────────────────────────────────── */
+
+QToolTip {{
+    background-color: {surface_1};
+    color: {text};
+    border: 1px solid {border_hi};
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+}}

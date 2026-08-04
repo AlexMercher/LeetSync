@@ -1,0 +1,25 @@
+{
+    "workspace": {
+        "root": "",
+        "repository_path": "",
+        "remote_url": "",
+        "branch": "main",
+        "root_path": ""
+    },
+    "git": {
+        "auto_commit": true,
+        "auto_push": true
+    },
+    "ui": {
+        "theme": "dark",
+        "font_size": "medium"
+    },
+    "leetcode": {
+        "default_language": "C++"
+    },
+    "repository": {
+        "path": "",
+        "name": "",
+        "default_branch": "main"
+    }
+}
