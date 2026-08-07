@@ -300,7 +300,98 @@ class TestPhase17B(unittest.TestCase):
         self.assertIsNone(view._current_metadata)
         self.assertFalse(view.preview_card.isVisible())
         self.assertFalse(view.editor_section.isVisible())
+
+    def test_10_session_aware_language_selection(self) -> None:
+        """
+        Verify session-aware language selection behavior:
+        1. Default = C++ -> Launch app -> C++ selected.
+        2. User changes to Python -> Python selected (_session_language = "python").
+        3. Sync succeeds -> Reset -> Python remains selected.
+        4. Solve another problem -> Python remains selected.
+        5. Close app / Launch again (new session) -> C++ selected.
+        6. Change Settings default to Java -> Restart app (new session) -> Java selected.
+        """
+        from views.new_solution_view import NewSolutionView
+        from core.repository_manager import PushResult
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtGui import QShowEvent
+        import sys
+
+        app = QApplication.instance() or QApplication(sys.argv)
+        tmpl_mock = MagicMock()
+        tmpl_mock.get_template.return_value = MagicMock(success=True, template=MagicMock(content=""))
+        
+        # 1. Configured default = C++
+        settings_mock = MagicMock()
+        settings_mock.get.side_effect = lambda sec, key: "C++" if sec == "leetcode" and key == "default_language" else None
+
+        # App Launch 1
+        view = NewSolutionView(
+            solution_manager=self.solution_manager,
+            metadata_manager=self.metadata_manager,
+            readme_manager=self.readme_manager,
+            template_manager=tmpl_mock,
+            repository_manager=self.repository_manager,
+            database_manager=self.database_manager,
+            state_manager=self.state_manager,
+            health_manager=self.health_manager,
+            repo_readme_manager=self.repo_readme_manager,
+            settings_manager=settings_mock,
+        )
+        self.assertEqual(view._selected_language, "cpp")
+        self.assertEqual(view._session_language, "cpp")
+
+        # User changes to Python
+        view._change_language_by_user("python")
         self.assertEqual(view._selected_language, "python")
+        self.assertEqual(view._session_language, "python")
+
+        # Sync succeeds -> Reset -> Python remains selected
+        view._on_sync_result(PushResult(success=True, message="Sync successful", remote="origin", branch="main", commit_hash="123", error=None))
+        self.assertEqual(view._selected_language, "python")
+        self.assertEqual(view._session_language, "python")
+
+        # Tab navigation during same session -> Python remains selected
+        view.showEvent(QShowEvent())
+        self.assertEqual(view._selected_language, "python")
+
+        # 2. Close app / Launch again (new session) -> C++ selected
+        view_session2 = NewSolutionView(
+            solution_manager=self.solution_manager,
+            metadata_manager=self.metadata_manager,
+            readme_manager=self.readme_manager,
+            template_manager=tmpl_mock,
+            repository_manager=self.repository_manager,
+            database_manager=self.database_manager,
+            state_manager=self.state_manager,
+            health_manager=self.health_manager,
+            repo_readme_manager=self.repo_readme_manager,
+            settings_manager=settings_mock,
+        )
+        self.assertEqual(view_session2._selected_language, "cpp")
+        self.assertEqual(view_session2._session_language, "cpp")
+
+        # 3. Change Settings default to Java -> Restart app (new session) -> Java selected
+        settings_mock.get.side_effect = lambda sec, key: "Java" if sec == "leetcode" and key == "default_language" else None
+        view_session3 = NewSolutionView(
+            solution_manager=self.solution_manager,
+            metadata_manager=self.metadata_manager,
+            readme_manager=self.readme_manager,
+            template_manager=tmpl_mock,
+            repository_manager=self.repository_manager,
+            database_manager=self.database_manager,
+            state_manager=self.state_manager,
+            health_manager=self.health_manager,
+            repo_readme_manager=self.repo_readme_manager,
+            settings_manager=settings_mock,
+        )
+        self.assertEqual(view_session3._selected_language, "java")
+        self.assertEqual(view_session3._session_language, "java")
+
+        # 4. Failed sync -> preserves current language
+        view_session3._select_language("csharp")
+        view_session3._on_sync_result(PushResult(success=False, message="Sync failed", remote="origin", branch="main", commit_hash="", error="Error"))
+        self.assertEqual(view_session3._selected_language, "csharp")
 
     def test_2_case_b_same_language_overwrite(self) -> None:
         """Test Case B: Overwriting Java leaves sibling solution.cpp and solution.py 100% untouched."""

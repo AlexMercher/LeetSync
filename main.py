@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
             self.state_manager,
             self.health_manager,
             self.repo_readme_manager,
+            self.settings_manager,
         )
 
         self.history_view = HistoryView(self.database_manager)

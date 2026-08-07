@@ -80,6 +80,7 @@ from core.repository_manager import (
 from core.state_manager import StateManager
 from core.health_manager import HealthManager
 from core.repo_readme_manager import RepoReadmeManager
+from core.settings_manager import SettingsManager
 from ui.code_editor import CodeEditor
 from ui.theme import theme
 from ui.components import (
@@ -196,6 +197,7 @@ class NewSolutionView(QWidget):
         state_manager:       Optional[StateManager] = None,
         health_manager:      Optional[HealthManager] = None,
         repo_readme_manager: Optional[RepoReadmeManager] = None,
+        settings_manager:    Optional[SettingsManager] = None,
     ) -> None:
         super().__init__()
         self.solution_manager    = solution_manager
@@ -207,6 +209,7 @@ class NewSolutionView(QWidget):
         self.state_manager       = state_manager
         self.health_manager      = health_manager
         self.repo_readme_manager = repo_readme_manager
+        self.settings_manager    = settings_manager
 
         # ── Worker references ──────────────────────────────────────────
         self._fetch_worker:   Optional[FetchWorker]   = None
@@ -217,7 +220,8 @@ class NewSolutionView(QWidget):
         self._current_metadata:  Optional[ProblemMetadata] = None
         self._last_creation_result = None   # SolutionCreationResult
         self._last_problem_info:   Optional[ProblemInfo] = None
-        self._selected_language  = "python"
+        self._session_language   = self._get_default_language_key()
+        self._selected_language  = self._session_language
         self._template_content   = ""      # last template loaded (for undo boundary)
         self._editor_ready       = False   # gate for is_modified() during construction
 
@@ -229,6 +233,18 @@ class NewSolutionView(QWidget):
         self._setup_ui()
         self._editor_ready = True
         theme.register(self._on_theme_changed)
+
+    def _get_default_language_key(self) -> str:
+        """Returns canonical language key corresponding to Settings leetcode.default_language."""
+        if not self.settings_manager:
+            return "python"
+        configured = self.settings_manager.get("leetcode", "default_language")
+        if not configured:
+            return "python"
+        for key, display in SolutionManager.supported_languages().items():
+            if configured.lower() in (key.lower(), display.lower()):
+                return key
+        return "python"
 
     # ── Public API (called by MainWindow) ─────────────────────────────────────
 
@@ -433,7 +449,7 @@ class NewSolutionView(QWidget):
         self._lang_buttons: dict[str, QPushButton] = {}
         for key, display in SolutionManager.supported_languages().items():
             btn = make_pill_btn(display, tooltip=f"Use {display} for this solution")
-            btn.clicked.connect(lambda checked, k=key: self._select_language(k))
+            btn.clicked.connect(lambda checked, k=key: self._change_language_by_user(k))
             self._lang_buttons[key] = btn
             pills_row.addWidget(btn)
         pills_row.addStretch()
@@ -477,7 +493,7 @@ class NewSolutionView(QWidget):
         content.addWidget(self.editor_section)
 
         # Set default language pill state now that editor exists
-        self._select_language("python")
+        self._select_language(self._get_default_language_key())
 
         # ── 5.5. Solution Explanation (Markdown) ─────────────────────────
         self.explanation_section = QWidget()
@@ -595,9 +611,19 @@ class NewSolutionView(QWidget):
 
     # ── Language pill management ──────────────────────────────────────────────
 
+    def _change_language_by_user(self, key: str) -> None:
+        """
+        User-initiated language change handler (e.g. pill button click).
+        Updates the ephemeral session language state if UI selection succeeds.
+        """
+        self._select_language(key)
+        if self._selected_language == key:
+            self._session_language = key
+
     def _select_language(self, key: str) -> None:
         """
-        Switches the active language and loads the template into the editor.
+        Renders the active UI language state and loads the template into the editor.
+        Reserved strictly for UI display rendering. Does NOT update _session_language.
 
         If the editor has unsaved changes, asks for confirmation before
         replacing the code. Declines gracefully without data loss.
@@ -1066,9 +1092,11 @@ class NewSolutionView(QWidget):
             self._set_sync_status(f"✗  {result.message}", "error")
 
     def showEvent(self, event) -> None:
-        """Refreshes status label when page becomes visible or workspace switches."""
+        """Refreshes status label and default language when page becomes visible or workspace switches."""
         super().showEvent(event)
         self._update_duplicate_status()
+        if self._current_metadata is None:
+            self._select_language(self._session_language)
 
     def _on_persist_result(self, result) -> None:
         """Receives DatabaseTransactionResult from PersistWorker."""
@@ -1209,7 +1237,7 @@ class NewSolutionView(QWidget):
         self.manual_entry_section.hide()
         self.create_btn.show()
 
-        self._select_language("python")
+        self._select_language(self._session_language)
 
     # ── Manual metadata entry ────────────────────────────────────────────
 
