@@ -46,6 +46,54 @@ export const JOB_STATES = Object.freeze({
 const TERMINAL_STATES = new Set([JOB_STATES.COMPLETED, JOB_STATES.FAILED, JOB_STATES.CANCELLED]);
 const MAX_CONCURRENCY_RETRIES = 2;
 
+/**
+ * Verifies that a persisted job still matches the currently connected GitHub account,
+ * selected repository, and target branch.
+ */
+export function isJobTargetValid(job, auth) {
+  if (!job || !auth || !auth.isConnected && !auth.accessToken) {
+    return false;
+  }
+  const currentLogin = auth.user?.login || "";
+  if (job.accountLogin && currentLogin && job.accountLogin !== currentLogin) {
+    return false;
+  }
+  const repo = auth.selectedRepo;
+  if (!repo || repo.fullName !== job.repoFullName) {
+    return false;
+  }
+  const branch = repo.selectedBranch || repo.defaultBranch || "main";
+  if (job.branch && branch !== job.branch) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Determines whether opening the popup on a LeetCode problem page should
+ * automatically start one-click synchronization.
+ */
+export function shouldAutoStartSync({ auth, preferences, currentJob, problemSlug }) {
+  if (!problemSlug) {
+    return { autoStart: false, reason: "not_leetcode_problem" };
+  }
+  if (!auth?.isConnected || !auth?.selectedRepo) {
+    return { autoStart: false, reason: "not_configured" };
+  }
+  if (preferences?.codeSource === "ask") {
+    return { autoStart: false, reason: "awaiting_code_source" };
+  }
+  if (
+    currentJob &&
+    !TERMINAL_STATES.has(currentJob.status) &&
+    currentJob.problemSlug === problemSlug &&
+    isJobTargetValid(currentJob, auth)
+  ) {
+    return { autoStart: false, reason: "resume_existing_job" };
+  }
+  return { autoStart: true, reason: "configured_one_click" };
+}
+
 export class SyncManager {
   /**
    * @param {{
@@ -127,16 +175,19 @@ export class SyncManager {
 
     const repo = auth.selectedRepo;
     const branch = repo.selectedBranch || repo.defaultBranch || "main";
+    const accountLogin = auth.user?.login || "";
 
     // Prevent repeated toolbar clicks from creating duplicate concurrent jobs
     const existingJob = await this.storage.getSyncJob();
     if (
       existingJob &&
       !TERMINAL_STATES.has(existingJob.status) &&
+      existingJob.accountLogin === accountLogin &&
       existingJob.repoFullName === repo.fullName &&
       existingJob.branch === branch &&
       existingJob.problemNumber === metadata.problemNumber &&
-      existingJob.language === extraction.language
+      existingJob.language === extraction.language &&
+      existingJob.codeSource === extraction.codeSource
     ) {
       return { success: true, reusedExisting: true, job: existingJob };
     }
@@ -145,6 +196,7 @@ export class SyncManager {
       jobId: this._newJobId(),
       status: JOB_STATES.CHECKING_REPOSITORY,
       tabId,
+      accountLogin,
       repoFullName: repo.fullName,
       owner: repo.owner,
       repoName: repo.name,
@@ -152,6 +204,7 @@ export class SyncManager {
       problemNumber: metadata.problemNumber,
       problemSlug: metadata.problemSlug,
       language: extraction.language,
+      codeSource: extraction.codeSource,
       paths: pathCheck.paths,
       extraction,
       inspection: null,
@@ -236,9 +289,11 @@ export class SyncManager {
     const syncCase = detectSyncCase(job.problemNumber, job.language, baseState);
     const draft = await this.storage.getExplanationDraft(this._draftKey(job.problemNumber, job.language));
 
-    // Check identical content (Case B no-op)
+    // Check identical content (Case B no-op): only skip if code matches AND no new draft/explanation differs
+    const hasPendingDraftApproach = Boolean(draft?.approach && draft.approach.trim());
     if (
       syncCase === "B" &&
+      !hasPendingDraftApproach &&
       inspection.existingSolution?.exists &&
       isNoopUpdate({
         problemNumber: job.problemNumber,
@@ -258,6 +313,7 @@ export class SyncManager {
           message: "Solution and notes are already identical in GitHub. No new commit needed.",
           commitSha: inspection.headSha,
           solutionUrl: `https://github.com/${job.owner}/${job.repoName}/blob/${job.branch}/${job.paths.solutionPath}`,
+          readmeUrl: `https://github.com/${job.owner}/${job.repoName}/blob/${job.branch}/${job.paths.readmePath}`,
         },
       });
       return { success: true, job: completed };
@@ -277,11 +333,14 @@ export class SyncManager {
       return { success: false, job: failed };
     }
 
-    // Duplicate overwrite confirmation required when existing solution file exists with different content
+    // Duplicate overwrite confirmation required when existing solution or problem README exists for same language
+    const currentSolSha = inspection.existingSolution?.sha || "";
+    const currentReadmeSha = inspection.existingProblemReadme?.sha || "";
     const needsOverwrite =
-      inspection.existingSolution?.exists &&
+      (inspection.existingSolution?.exists || (syncCase === "B" && inspection.existingProblemReadme?.exists)) &&
       (!job.overwriteApproval ||
-        job.overwriteApproval.approvedSha !== inspection.existingSolution.sha ||
+        job.overwriteApproval.approvedSolutionSha !== currentSolSha ||
+        job.overwriteApproval.approvedReadmeSha !== currentReadmeSha ||
         job.overwriteApproval.approvedHeadSha !== inspection.headSha);
 
     if (needsOverwrite) {
@@ -320,7 +379,8 @@ export class SyncManager {
     const updated = await this._persistJob({
       ...job,
       overwriteApproval: {
-        approvedSha: job.inspection?.existingSolution?.sha || "",
+        approvedSolutionSha: job.inspection?.existingSolution?.sha || "",
+        approvedReadmeSha: job.inspection?.existingProblemReadme?.sha || "",
         approvedHeadSha: job.inspection?.headSha || "",
         approvedAt: new Date().toISOString(),
       },
@@ -426,6 +486,20 @@ export class SyncManager {
   }
 
   async _publishWithRetries(job, explanation) {
+    // Verify job target still matches active account, repository, and branch before publishing
+    const auth = await this.storage.getAuth();
+    if (!isJobTargetValid(job, auth)) {
+      const failed = await this._persistJob({
+        ...job,
+        status: JOB_STATES.FAILED,
+        error: {
+          code: "STALE_JOB_TARGET",
+          message: "Your GitHub account, selected repository, or branch changed since this sync started. Start a fresh sync.",
+        },
+      });
+      return { success: false, job: failed };
+    }
+
     let currentJob = await this._persistJob({
       ...job,
       status: JOB_STATES.PREPARING_COMMIT,
@@ -511,6 +585,7 @@ export class SyncManager {
             commitSha: pubRes.commitSha,
             commitUrl: pubRes.commitUrl,
             solutionUrl: `https://github.com/${currentJob.owner}/${currentJob.repoName}/blob/${currentJob.branch}/${currentJob.paths.solutionPath}`,
+            readmeUrl: `https://github.com/${currentJob.owner}/${currentJob.repoName}/blob/${currentJob.branch}/${currentJob.paths.readmePath}`,
             recoveredFromAmbiguousUpdate: Boolean(pubRes.recoveredFromAmbiguousUpdate),
           },
         });
@@ -534,10 +609,15 @@ export class SyncManager {
           return { success: false, job: failed };
         }
 
-        // If the target solution file changed on remote, require fresh overwrite approval
-        const prevSha = currentJob.inspection?.existingSolution?.sha || null;
-        const newSha = refreshed.existingSolution?.sha || null;
-        if (refreshed.existingSolution?.exists && newSha !== prevSha) {
+        // If the target solution OR problem README changed on remote, require fresh overwrite approval
+        const prevSolSha = currentJob.inspection?.existingSolution?.sha || "";
+        const newSolSha = refreshed.existingSolution?.sha || "";
+        const prevReadmeSha = currentJob.inspection?.existingProblemReadme?.sha || "";
+        const newReadmeSha = refreshed.existingProblemReadme?.sha || "";
+        if (
+          (refreshed.existingSolution?.exists && newSolSha !== prevSolSha) ||
+          (refreshed.existingProblemReadme?.exists && newReadmeSha !== prevReadmeSha)
+        ) {
           const paused = await this._persistJob({
             ...currentJob,
             status: JOB_STATES.AWAITING_OVERWRITE,

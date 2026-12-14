@@ -1,8 +1,10 @@
-# LeetSync Chrome Extension (Phases 18–19)
+# LeetSync Chrome Extension (Phases 18–20)
 
-A standalone, zero-build Manifest V3 Chrome extension for LeetSync. It extracts LeetCode problem metadata and solutions, generates optional BYOK AI or manual explanations, and publishes atomic multi-file commits to your GitHub repository with full desktop repository compatibility.
+A standalone, zero-build Manifest V3 Chrome extension for LeetSync. Clicking the LeetSync toolbar icon on any supported LeetCode problem page automatically initiates synchronization (or prompts when user input is needed), generates manual or optional BYOK AI explanations, and publishes atomic multi-file commits to GitHub with full desktop repository compatibility.
 
-> **Phase 19 Status**: Synchronization engine, atomic Git Data API commits, manual explanation editor, BYOK AI adapters (OpenAI, Anthropic, Google Gemini), duplicate/concurrency handling, and job recovery are implemented and verified with mocked unit tests. Live Chrome/GitHub/LeetCode integration verification remains pending.
+> **Status**: **Implementation-complete, integration-unverified** (33/33 extension unit tests and 64/64 desktop compatibility tests pass with mocked external APIs; live Chrome, GitHub, LeetCode, and AI provider integration remains pending, and `PRODUCTION_GITHUB_CLIENT_ID` must be configured before public release).
+
+See also: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) · [SECURITY.md](SECURITY.md) · [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) · [MANUAL_TESTING.md](MANUAL_TESTING.md) · [COMPATIBILITY.md](COMPATIBILITY.md)
 
 ---
 

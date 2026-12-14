@@ -888,8 +888,20 @@ class NewSolutionView(QWidget):
             return
 
         # ── Step 4: Generate problem README ────────────────────────────────
+        existing_readme_text = None
+        existing_readme_path = self.solution_manager.get_readme_path(info)
+        if existing_readme_path and existing_readme_path.exists():
+            try:
+                existing_readme_text = existing_readme_path.read_text(encoding="utf-8")
+            except OSError:
+                existing_readme_text = None
+
         readme_result = self.readme_manager.generate(
-            self._current_metadata, info, explanation, notes
+            self._current_metadata,
+            info,
+            explanation,
+            notes,
+            existing_markdown=existing_readme_text,
         )
         if not readme_result.success:
             self.solution_manager._rollback_folder(creation_result.folder_path)

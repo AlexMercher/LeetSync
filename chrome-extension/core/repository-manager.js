@@ -344,6 +344,23 @@ export class RepositoryManager {
       }
 
       if (refResp.status === 404 || refResp.status === 409) {
+        // Distinguish genuinely empty repo from a missing/deleted branch
+        if (refResp.status === 404) {
+          const branchesResp = await this._fetch(
+            `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/branches?per_page=1`,
+            { headers: this._headers(token) }
+          );
+          if (branchesResp.ok) {
+            const branchList = await branchesResp.json().catch(() => []);
+            if (Array.isArray(branchList) && branchList.length > 0) {
+              return {
+                success: false,
+                errorCode: "BRANCH_NOT_FOUND",
+                message: `Branch '${branch}' does not exist in ${owner}/${name}. Update your selected branch in Settings.`,
+              };
+            }
+          }
+        }
         return {
           success: true,
           repoStatus: "empty_repo",
@@ -630,7 +647,7 @@ export class RepositoryManager {
           commitUrl: `https://github.com/${owner}/${name}/commit/${newCommitSha}`,
         };
       } catch (refErr) {
-        // Ambiguous network error during PATCH ref: verify whether commit actually landed!
+        // Ambiguous network error during PATCH ref: verify whether commit landed or is an ancestor of current HEAD
         try {
           const verifyResp = await this._fetch(
             `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/ref/heads/${encBranch}`,
@@ -638,13 +655,40 @@ export class RepositoryManager {
           );
           if (verifyResp.ok) {
             const verifyData = await verifyResp.json();
-            if (verifyData?.object?.sha === newCommitSha) {
+            const currentHead = verifyData?.object?.sha;
+            if (currentHead === newCommitSha) {
               return {
                 success: true,
                 commitSha: newCommitSha,
                 commitUrl: `https://github.com/${owner}/${name}/commit/${newCommitSha}`,
                 recoveredFromAmbiguousUpdate: true,
               };
+            }
+            if (currentHead) {
+              const cmpResp = await this._fetch(
+                `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/compare/${encodeURIComponent(newCommitSha)}...${encodeURIComponent(currentHead)}`,
+                { headers: this._headers(token) }
+              );
+              if (cmpResp.ok) {
+                const cmpData = await cmpResp.json();
+                if (cmpData.status === "identical" || cmpData.status === "ahead") {
+                  return {
+                    success: true,
+                    commitSha: newCommitSha,
+                    commitUrl: `https://github.com/${owner}/${name}/commit/${newCommitSha}`,
+                    recoveredFromAmbiguousUpdate: true,
+                    ancestorOfHead: currentHead,
+                  };
+                }
+                if (cmpData.status === "behind" || cmpData.status === "diverged") {
+                  return {
+                    success: false,
+                    errorCode: "COMMIT_NOT_PUBLISHED",
+                    commitSha: newCommitSha,
+                    message: `Branch '${branch}' moved without publishing your commit. Please retry synchronization.`,
+                  };
+                }
+              }
             }
           }
         } catch {
@@ -654,7 +698,7 @@ export class RepositoryManager {
           success: false,
           errorCode: "AMBIGUOUS_COMMIT_RESULT",
           commitSha: newCommitSha,
-          message: `Network interrupted while updating branch '${branch}' (${refErr.message}). Check repository before retrying.`,
+          message: `Network interrupted while updating branch '${branch}' (${refErr.message}). Verify repository state before retrying.`,
         };
       }
     } catch (err) {

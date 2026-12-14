@@ -449,5 +449,8 @@ This document provides a comprehensive overview of every file in the LeetSync wo
 - `chrome-extension/core/solution-manager.js`, `state-manager.js`, `readme-manager.js`, `repo-readme-manager.js`: Phase 19 desktop-compatible solution paths, `.leetsync-state.json` Case A/B/C transitions, multi-language problem README preservation, and root `README.md` generation.
 - `chrome-extension/core/sync-manager.js`: Phase 19 persistable synchronization state machine, duplicate overwrite approval, and optimistic concurrency retries.
 - `chrome-extension/editor/`: Dedicated full-page manual/AI explanation editor with Markdown preview and draft persistence.
-- `chrome-extension/tests/*.test.mjs`: Node.js test suite covering Phase 18 & Phase 19 (manifest, storage, languages, URL parsing, metadata, submissions, editor bridge, auth, repositories, messaging, compatibility parity, AI adapters, and atomic GitHub sync).
+- `chrome-extension/styles/theme.css`: Shared Catppuccin Mocha/Latte dark & light themes, `:focus-visible`, and `prefers-reduced-motion` accessibility styles.
+- `chrome-extension/PRIVACY_POLICY.md`, `SECURITY.md`, `RELEASE_CHECKLIST.md`, `MANUAL_TESTING.md`, `store/*`: Phase 20 Chrome Web Store release preparation and security/privacy documentation.
+- `test_phase20_interop.py`: Phase 20 Python-extension README and state deletion round-trip regression tests.
+- `chrome-extension/tests/*.test.mjs`: Node.js test suite covering Phases 18–20 (33 deterministic tests).
 

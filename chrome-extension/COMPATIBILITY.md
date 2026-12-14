@@ -111,7 +111,9 @@ Owned by `core/solution_manager.py` (`LANGUAGE_EXTENSIONS` & `LANGUAGE_DISPLAY_N
 ## 6. README Structure
 
 ### Problem README (`<folder_name>/README.md`)
-Owned by `core/readme_manager.py`:
+Owned by `core/readme_manager.py` (desktop) and `chrome-extension/core/readme-manager.js` (extension):
+- Per-language explanation sections are delimited by `<!-- LEETSYNC:LANG:<lang>:START --> ... <!-- LEETSYNC:LANG:<lang>:END -->` so updating one language preserves other languages' explanations across both desktop and extension updates.
+- Optional unmanaged user content delimited by `<!-- LEETSYNC:USER:START --> ... <!-- LEETSYNC:USER:END -->` is preserved by both clients.
 - Sections joined by `\n\n---\n\n`:
   1. `# {problem_number}. {problem_title}`
   2. Badges: `![Difficulty](https://img.shields.io/badge/Difficulty-{label}-{color})  ![Language](https://img.shields.io/badge/Language-{encoded}-blue)`

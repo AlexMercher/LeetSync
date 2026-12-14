@@ -1,5 +1,6 @@
 import { MESSAGE_TYPES } from "../utils/messaging.js";
 import { parseLeetCodeProblemUrl } from "../utils/url-parser.js";
+import { shouldAutoStartSync } from "../core/sync-manager.js";
 
 const githubStatusEl = document.getElementById("github-status");
 const repoStatusEl = document.getElementById("repo-status");
@@ -24,7 +25,10 @@ const syncSuccessCard = document.getElementById("sync-success-card");
 const syncCommitSha = document.getElementById("sync-commit-sha");
 const syncSuccessMsg = document.getElementById("sync-success-msg");
 const syncSolutionLink = document.getElementById("sync-solution-link");
+const syncReadmeLink = document.getElementById("sync-readme-link");
 const syncCommitLink = document.getElementById("sync-commit-link");
+const overwriteExistingCode = document.getElementById("overwrite-existing-code");
+const overwriteIncomingCode = document.getElementById("overwrite-incoming-code");
 
 const extractionCard = document.getElementById("extraction-card");
 const extTitle = document.getElementById("ext-title");
@@ -110,6 +114,8 @@ function renderJob(job) {
     repoInitCard.classList.remove("hidden");
   } else if (job.status === "awaiting_overwrite") {
     overwriteSummary.textContent = `Problem #${job.problemNumber} (${job.language}) already exists at ${job.paths.solutionPath}. Existing content differs from your extracted code. Overwrite?`;
+    overwriteExistingCode.textContent = (job.inspection?.existingSolution?.content || "").split("\n").slice(0, 8).join("\n");
+    overwriteIncomingCode.textContent = (job.extraction?.sourceCode || "").split("\n").slice(0, 8).join("\n");
     overwriteCard.classList.remove("hidden");
   } else if (
     job.status === "awaiting_manual_explanation" ||
@@ -134,10 +140,33 @@ function renderJob(job) {
       ? job.result.message
       : `Committed ${job.paths.solutionPath} and updated repository state.`;
     syncSolutionLink.href = job.result.solutionUrl || "#";
+    syncReadmeLink.href = job.result.readmeUrl || job.result.solutionUrl || "#";
     syncCommitLink.href = job.result.commitUrl || job.result.solutionUrl || "#";
     syncSuccessCard.classList.remove("hidden");
   } else if (job.status === "failed" && job.error) {
     showError(job.error.message || "Synchronization failed.");
+  }
+}
+
+async function runSync() {
+  clearError();
+  syncBtn.disabled = true;
+  syncBtn.textContent = "Syncing...";
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: MESSAGE_TYPES.START_SYNC,
+      payload: { tabId: activeTabId, codeSource: codeSourceSelect.value },
+    });
+    if (resp?.job) {
+      renderJob(resp.job);
+    } else if (!resp?.success) {
+      showError(resp?.message || "Synchronization failed.");
+    }
+  } catch (err) {
+    showError(`Unexpected error: ${err.message}`);
+  } finally {
+    syncBtn.disabled = false;
+    syncBtn.textContent = "Sync to GitHub";
   }
 }
 
@@ -147,8 +176,17 @@ async function init() {
     chrome.tabs.query({ active: true, currentWindow: true }),
   ]);
 
+  let auth = null;
+  let preferences = null;
+  let syncJob = null;
+
   if (statusResp?.success && statusResp.status) {
-    const { auth, preferences, extractionCache, syncJob } = statusResp.status;
+    ({ auth, preferences, syncJob } = statusResp.status);
+    const { extractionCache } = statusResp.status;
+
+    if (preferences?.theme) {
+      document.documentElement.dataset.theme = preferences.theme;
+    }
 
     if (auth.isConnected && auth.user) {
       githubStatusEl.textContent = `@${auth.user.login}`;
@@ -179,6 +217,19 @@ async function init() {
       problemDetectionEl.textContent = parsed.slug;
       extractBtn.disabled = false;
       syncBtn.disabled = false;
+
+      const decision = shouldAutoStartSync({
+        auth,
+        preferences,
+        currentJob: syncJob,
+        problemSlug: parsed.slug,
+      });
+      if (decision.autoStart) {
+        await runSync();
+      } else if (decision.reason === "awaiting_code_source") {
+        syncStageEl.textContent = "Select code source";
+        syncStageEl.className = "badge badge-warning";
+      }
     } else {
       problemDetectionEl.textContent = "Not a LeetCode problem";
       extractBtn.disabled = true;
@@ -191,27 +242,7 @@ async function init() {
   }
 }
 
-syncBtn.addEventListener("click", async () => {
-  clearError();
-  syncBtn.disabled = true;
-  syncBtn.textContent = "Syncing...";
-  try {
-    const resp = await chrome.runtime.sendMessage({
-      type: MESSAGE_TYPES.START_SYNC,
-      payload: { tabId: activeTabId, codeSource: codeSourceSelect.value },
-    });
-    if (resp?.job) {
-      renderJob(resp.job);
-    } else if (!resp?.success) {
-      showError(resp?.message || "Synchronization failed.");
-    }
-  } catch (err) {
-    showError(`Unexpected error: ${err.message}`);
-  } finally {
-    syncBtn.disabled = false;
-    syncBtn.textContent = "Sync to GitHub";
-  }
-});
+syncBtn.addEventListener("click", runSync);
 
 extractBtn.addEventListener("click", async () => {
   clearError();

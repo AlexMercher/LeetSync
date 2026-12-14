@@ -221,7 +221,13 @@ export class StorageManager {
       notes: String(draft?.notes || ""),
       updatedAt: new Date().toISOString(),
     };
-    await this._setKey(STORAGE_KEYS.EXPLANATION_DRAFTS, map);
+    // Prune stale drafts (> 30 days or > 30 entries) to prevent unbounded growth
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const entries = Object.entries(map)
+      .filter(([, v]) => !v?.updatedAt || Date.parse(v.updatedAt) >= cutoff)
+      .sort((a, b) => String(b[1]?.updatedAt || "").localeCompare(String(a[1]?.updatedAt || "")))
+      .slice(0, 30);
+    await this._setKey(STORAGE_KEYS.EXPLANATION_DRAFTS, Object.fromEntries(entries));
     return map[draftKey];
   }
 

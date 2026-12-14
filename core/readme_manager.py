@@ -22,9 +22,10 @@ Dependency chain (DAG – no cycles)
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Dict, Optional
 
 from core.metadata_manager import ProblemMetadata
 from core.solution_manager import LANGUAGE_DISPLAY_NAMES, ProblemInfo, SolutionNotes
@@ -133,6 +134,7 @@ class ReadmeManager:
         info: ProblemInfo,
         explanation: Optional[str] = None,
         notes: Optional[SolutionNotes] = None,
+        existing_markdown: Optional[str] = None,
     ) -> ReadmeGenerationResult:
         """
         Generates a complete README document for a solution.
@@ -162,7 +164,7 @@ class ReadmeManager:
             )
 
         try:
-            markdown = self._build_markdown(metadata, info, explanation, notes)
+            markdown = self._build_markdown(metadata, info, explanation, notes, existing_markdown)
             title = self._build_title(metadata)
 
             validation_msg = self._validate_markdown(markdown)
@@ -252,23 +254,70 @@ class ReadmeManager:
         """Returns the H1 title for the README."""
         return f"{metadata.problem_number}. {metadata.problem_title}"
 
+    def _extract_language_blocks(self, existing_markdown: Optional[str]) -> Dict[str, str]:
+        """Extracts per-language managed blocks written by Chrome extension or desktop."""
+        if not existing_markdown:
+            return {}
+        pattern = re.compile(
+            r"<!-- LEETSYNC:LANG:([a-z0-9_-]+):START -->.*?<!-- LEETSYNC:LANG:\1:END -->",
+            re.DOTALL,
+        )
+        return {m.group(1): m.group(0) for m in pattern.finditer(existing_markdown)}
+
+    def _extract_unmanaged_user_block(self, existing_markdown: Optional[str]) -> str:
+        """Preserves optional <!-- LEETSYNC:USER:START -->...<!-- LEETSYNC:USER:END --> user content."""
+        if not existing_markdown:
+            return ""
+        m = re.search(
+            r"<!-- LEETSYNC:USER:START -->.*?<!-- LEETSYNC:USER:END -->",
+            existing_markdown,
+            re.DOTALL,
+        )
+        return m.group(0) if m else ""
+
     def _build_markdown(
         self,
         metadata: ProblemMetadata,
         info: ProblemInfo,
         explanation: Optional[str] = None,
         notes: Optional[SolutionNotes] = None,
+        existing_markdown: Optional[str] = None,
     ) -> str:
         """
         Assembles the complete Markdown document from discrete section builders.
+        Preserves other-language explanation blocks and unmanaged user sections when present.
         """
+        preserved_blocks = self._extract_language_blocks(existing_markdown)
+        other_langs = {k: v for k, v in preserved_blocks.items() if k != info.language}
+        user_block = self._extract_unmanaged_user_block(existing_markdown)
+
+        if other_langs:
+            display = LANGUAGE_DISPLAY_NAMES.get(info.language, info.language)
+            body = explanation.strip() if explanation and explanation.strip() else "*(Add your solution explanation here.)*"
+            current_block = (
+                f"<!-- LEETSYNC:LANG:{info.language}:START -->\n"
+                f"### {display}\n\n"
+                f"{body}\n"
+                f"<!-- LEETSYNC:LANG:{info.language}:END -->"
+            )
+            all_blocks = {**other_langs, info.language: current_block}
+            ordered_langs = sorted(all_blocks.keys())
+            explanation_section = "## Explanation\n\n" + "\n\n".join(all_blocks[k] for k in ordered_langs)
+            badges_section = "  ".join([_difficulty_badge(metadata.difficulty)] + [_language_badge(k) for k in ordered_langs])
+            language_section = "## Language\n\n" + ", ".join(LANGUAGE_DISPLAY_NAMES.get(k, k) for k in ordered_langs)
+        else:
+            explanation_section = self._section_explanation(explanation)
+            badges_section = self._section_badges(metadata, info)
+            language_section = self._section_language(info)
+
         sections = [
             self._section_header(metadata),
-            self._section_badges(metadata, info),
+            badges_section,
             self._section_problem(metadata),
-            self._section_language(info),
-            self._section_explanation(explanation),
+            language_section,
+            explanation_section,
             self._section_notes(notes),   # None/empty → omitted
+            user_block,
             self._section_footer(),
         ]
         # Join non-empty sections with a horizontal rule separator
