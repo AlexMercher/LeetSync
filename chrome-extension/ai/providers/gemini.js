@@ -1,6 +1,6 @@
 export const GEMINI_PROVIDER = Object.freeze({
   id: "gemini",
-  displayName: "Google Gemini",
+  displayName: "Google Gemini (Experimental — BYOK)",
   defaultModel: "gemini-2.5-flash",
   models: ["gemini-2.5-flash", "gemini-2.5-pro"],
   originPermission: "https://generativelanguage.googleapis.com/*",

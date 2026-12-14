@@ -47,7 +47,12 @@ function populateProviders() {
 
 async function refreshStatus() {
   const resp = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.GET_STATUS });
-  if (!resp?.success) return;
+  if (!resp?.success || !resp.status) {
+    const oauthModeEl = document.getElementById("gh-oauth-mode");
+    if (oauthModeEl) oauthModeEl.textContent = resp?.message || "Failed to load OAuth status.";
+    showBanner(resp?.message || "Failed to load extension status.", true);
+    return;
+  }
   const { auth, preferences, ai } = resp.status;
 
   ghClientId.value = preferences.githubClientId || "";

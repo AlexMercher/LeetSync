@@ -32,6 +32,9 @@ export const DEFAULT_PREFERENCES = Object.freeze({
 
 export const DEFAULT_AUTH = Object.freeze({
   accessToken: "",
+  refreshToken: "",
+  expiresAt: 0,
+  refreshTokenExpiresAt: 0,
   tokenType: "bearer",
   scope: "",
   user: null,
@@ -277,6 +280,36 @@ export class StorageManager {
       onboarding,
       extractionCache,
       syncJob,
+      setupHealth: evaluateSetupHealth({ preferences: prefs, auth, onboarding }),
     };
   }
+}
+
+/**
+ * Evaluates whether mandatory configuration (GitHub auth, selected repository,
+ * and valid code source) is complete, and detects invalid persisted onboarding state.
+ */
+export function evaluateSetupHealth({ preferences, auth, onboarding }) {
+  const hasGitHubAuth = Boolean(auth?.accessToken && auth?.user?.login);
+  const hasSelectedRepo = Boolean(auth?.selectedRepo?.owner && auth?.selectedRepo?.name);
+  const hasCodeSource = ["accepted_submission", "editor", "ask"].includes(preferences?.codeSource);
+
+  const missingItems = [];
+  if (!hasGitHubAuth) missingItems.push("GitHub authentication");
+  if (!hasSelectedRepo) missingItems.push("Target GitHub repository");
+  if (!hasCodeSource) missingItems.push("Default code source");
+
+  const isConfigured = missingItems.length === 0;
+  const onboardingNeedsRepair = Boolean(onboarding?.completed) && !isConfigured;
+  const recommendedStep = !hasGitHubAuth ? 1 : !hasSelectedRepo ? 2 : !hasCodeSource ? 3 : 5;
+
+  return {
+    isConfigured,
+    hasGitHubAuth,
+    hasSelectedRepo,
+    hasCodeSource,
+    onboardingNeedsRepair,
+    recommendedStep,
+    missingItems,
+  };
 }

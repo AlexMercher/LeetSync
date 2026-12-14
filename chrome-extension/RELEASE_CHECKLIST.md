@@ -20,12 +20,12 @@ Run from the repository root (`LeetSync/`):
 python -c "
 import os, zipfile
 root = 'chrome-extension'
-exclude_dirs = {'tests', 'store'}
+exclude_dirs = {'tests', 'store', 'docs', '.git', '__pycache__'}
 exclude_exts = {'.md'}
-with zipfile.ZipFile('leetsync-chrome-extension-rc.zip', 'w', zipfile.ZIP_DEFLATED) as zf:
+with zipfile.ZipFile('leetsync-chrome-extension-v1.0.0.zip', 'w', zipfile.ZIP_DEFLATED) as zf:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in exclude_dirs]
-        for f in filenames:
+        for f in sorted(filenames):
             if any(f.endswith(ext) for ext in exclude_exts):
                 continue
             full = os.path.join(dirpath, f)
@@ -33,4 +33,4 @@ with zipfile.ZipFile('leetsync-chrome-extension-rc.zip', 'w', zipfile.ZIP_DEFLAT
             zf.write(full, arc)
 "
 ```
-Verify `manifest.json` is at the ZIP root and all referenced files (`background.js`, `icons/*.png`, `popup/*`, `options/*`, `onboarding/*`, `editor/*`, `content/*`) are present.
+Verify `manifest.json` is at the ZIP root and all referenced files (`background.js`, `icons/*.png`, `popup/*`, `options/*`, `onboarding/*`, `editor/*`, `content/*`, `styles/*`) are present.

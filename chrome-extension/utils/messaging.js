@@ -28,6 +28,9 @@ export const MESSAGE_TYPES = Object.freeze({
   // Phase 19 Synchronization & Explanation lifecycle
   START_SYNC: "LEETSYNC_START_SYNC",
   CONFIRM_REPO_INIT: "LEETSYNC_CONFIRM_REPO_INIT",
+  CONFIRM_STATE_INIT: "LEETSYNC_CONFIRM_STATE_INIT",
+  ANALYZE_LEGACY_RECOVERY: "LEETSYNC_ANALYZE_LEGACY_RECOVERY",
+  CONFIRM_LEGACY_RECOVERY: "LEETSYNC_CONFIRM_LEGACY_RECOVERY",
   CONFIRM_OVERWRITE: "LEETSYNC_CONFIRM_OVERWRITE",
   SUBMIT_EXPLANATION: "LEETSYNC_SUBMIT_EXPLANATION",
   RETRY_AI_EXPLANATION: "LEETSYNC_RETRY_AI_EXPLANATION",
@@ -47,19 +50,70 @@ const CONTENT_ALLOWED_ORIGINS = new Set([
   "https://www.leetcode.com",
 ]);
 
+const TRUSTED_EXTENSION_PAGE_PATHS = new Set([
+  "/popup/popup.html",
+  "/options/options.html",
+  "/onboarding/onboarding.html",
+  "/editor/editor.html",
+]);
+
 const CONTENT_ALLOWED_TYPES = new Set([
   // Content script currently only responds to background requests;
   // reserve explicit whitelist for any future content-initiated events.
 ]);
 
+function isTrustedExtensionPageSender(sender, extensionId) {
+  const rawUrl = typeof sender.url === "string" ? sender.url : "";
+  if (!rawUrl) {
+    // Allow internal extension contexts without a tab or URL (e.g. offscreen/worker),
+    // but never if sender.tab is present without a trusted extension URL.
+    if (sender.tab) return false;
+    if (sender.origin && sender.origin !== `chrome-extension://${extensionId}`) {
+      return false;
+    }
+    return true;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+
+  // Explicitly validate scheme, host (extension ID), and trusted page path
+  // rather than relying on URL.origin (which can vary across environments for custom schemes).
+  if (parsed.protocol !== "chrome-extension:" || parsed.hostname !== extensionId) {
+    return false;
+  }
+
+  if (!TRUSTED_EXTENSION_PAGE_PATHS.has(parsed.pathname)) {
+    return false;
+  }
+
+  // If opened in a browser tab (onboarding.html, options.html, editor.html),
+  // ensure it is a top-level extension tab, not an iframe inside a third-party site.
+  if (sender.tab) {
+    if (typeof sender.frameId === "number" && sender.frameId !== 0) {
+      return false;
+    }
+    if (sender.tab.url && !sender.tab.url.startsWith(`chrome-extension://${extensionId}/`)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
- * Validates that a message came from this extension and checks whether the
- * sender is a trusted extension context or a content script on an allowed origin.
+ * Validates that a message came from this extension and classifies whether the
+ * sender is a trusted extension context (popup, onboarding, options, editor)
+ * or an untrusted page-adjacent content script.
  *
  * @param {unknown} message
  * @param {chrome.runtime.MessageSender} sender
  * @param {string} extensionId
- * @returns {{ valid: boolean, trustedContext: boolean, reason?: string }}
+ * @returns {{ valid: boolean, trustedContext: boolean, senderKind?: string, reason?: string }}
  */
 export function validateRuntimeMessage(message, sender, extensionId) {
   if (!message || typeof message !== "object" || typeof message.type !== "string") {
@@ -74,16 +128,21 @@ export function validateRuntimeMessage(message, sender, extensionId) {
     return { valid: false, trustedContext: false, reason: "Untrusted sender extension ID." };
   }
 
-  // Messages from a tab come from content scripts (untrusted page-adjacent context).
+  if (isTrustedExtensionPageSender(sender, extensionId)) {
+    return { valid: true, trustedContext: true, senderKind: "extension_page" };
+  }
+
+  // Non-extension-page senders with a tab are content scripts (untrusted page-adjacent context).
   if (sender.tab) {
     const tabUrl = sender.url || sender.tab.url || "";
-    let origin = "";
+    let parsedTab;
     try {
-      origin = new URL(tabUrl).origin;
+      parsedTab = new URL(tabUrl);
     } catch {
-      origin = "";
+      parsedTab = null;
     }
-    if (!CONTENT_ALLOWED_ORIGINS.has(origin)) {
+    const tabOrigin = parsedTab && parsedTab.protocol === "https:" ? `https://${parsedTab.hostname}` : "";
+    if (!CONTENT_ALLOWED_ORIGINS.has(tabOrigin)) {
       return { valid: false, trustedContext: false, reason: "Untrusted content script origin." };
     }
     if (!CONTENT_ALLOWED_TYPES.has(message.type)) {
@@ -93,16 +152,8 @@ export function validateRuntimeMessage(message, sender, extensionId) {
         reason: `Content scripts may not invoke privileged action: ${message.type}`,
       };
     }
-    return { valid: true, trustedContext: false };
+    return { valid: true, trustedContext: false, senderKind: "content_script" };
   }
 
-  // Extension page (popup, options, onboarding) within our own origin.
-  if (sender.url) {
-    const expectedPrefix = `chrome-extension://${extensionId}/`;
-    if (!sender.url.startsWith(expectedPrefix)) {
-      return { valid: false, trustedContext: false, reason: "Untrusted sender URL." };
-    }
-  }
-
-  return { valid: true, trustedContext: true };
+  return { valid: false, trustedContext: false, reason: "Untrusted sender URL." };
 }

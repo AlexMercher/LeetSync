@@ -12,7 +12,7 @@
       <img src="../icons/icon48.png" alt="LeetSync" class="logo" />
       <div>
         <h1>Welcome to LeetSync</h1>
-        <p class="subtitle">Set up your GitHub connection, repository, and extraction preferences.</p>
+        <p class="subtitle">Set up your GitHub connection, target repository, and synchronization preferences.</p>
       </div>
     </header>
 
@@ -24,7 +24,7 @@
       <li class="step" data-step="5">5. Finish</li>
     </ol>
 
-    <div id="ob-banner" class="banner hidden"></div>
+    <div id="ob-banner" class="banner hidden" role="status" aria-live="polite"></div>
 
     <!-- Step 1: Connect GitHub -->
     <section class="card step-panel" data-panel="1">
@@ -32,23 +32,28 @@
       <p class="hint">LeetSync uses GitHub OAuth Device Flow (no client secret embedded).</p>
       <div id="ob-gh-connected" class="hidden">
         <p>Connected as <strong id="ob-gh-user"></strong>.</p>
+        <button id="ob-gh-signout" class="btn btn-secondary" type="button">Switch Account / Sign Out</button>
       </div>
       <div id="ob-gh-form">
-        <p id="ob-oauth-mode" class="hint">Checking OAuth configuration...</p>
+        <p id="ob-oauth-mode" class="hint">Loading OAuth configuration...</p>
         <label class="field">
-          <span>Development Override: Custom GitHub OAuth Client ID (Optional if Production ID is set)</span>
-          <input id="ob-client-id" type="text" placeholder="Leave blank for Production, or enter Ov23li..." autocomplete="off" />
+          <span>Custom GitHub OAuth Client ID (Optional)</span>
+          <input id="ob-client-id" type="text" placeholder="Leave blank for default, or enter Ov23li..." autocomplete="off" />
         </label>
         <button id="ob-start-flow" class="btn btn-primary" type="button">Start GitHub Sign-In</button>
         <div id="ob-device-box" class="device-box hidden">
           <p>Visit <a id="ob-device-uri" href="https://github.com/login/device" target="_blank" rel="noreferrer">https://github.com/login/device</a> and enter:</p>
           <div class="device-code" id="ob-device-code">----</div>
-          <button id="ob-poll-flow" class="btn btn-primary" type="button">I Authorized — Verify</button>
+          <p id="ob-poll-status" class="hint">Waiting for GitHub authorization...</p>
+          <div class="field-inline">
+            <button id="ob-poll-flow" class="btn btn-primary" type="button">I Authorized — Verify</button>
+            <button id="ob-cancel-flow" class="btn btn-secondary" type="button">Cancel</button>
+          </div>
         </div>
       </div>
       <div class="nav-row">
         <span></span>
-        <button class="btn btn-secondary next-btn" type="button" data-next="2">Continue</button>
+        <button id="ob-next-1" class="btn btn-secondary next-btn" type="button" data-next="2" disabled>Continue</button>
       </div>
     </section>
 
@@ -58,18 +63,18 @@
       <p class="hint">Choose an existing LeetSync repository or create a new one.</p>
       <button id="ob-load-repos" class="btn btn-secondary" type="button">Load My GitHub Repositories</button>
       <div class="field-inline">
-        <select id="ob-repo-select"></select>
+        <select id="ob-repo-select" aria-label="GitHub repositories"></select>
         <button id="ob-select-repo" class="btn btn-primary" type="button">Use Selected</button>
       </div>
       <div class="field-inline">
-        <input id="ob-new-repo-name" type="text" placeholder="leetcode-solutions" />
+        <input id="ob-new-repo-name" type="text" placeholder="leetcode-solutions" aria-label="New repository name" />
         <label class="checkbox-label"><input id="ob-new-repo-private" type="checkbox" checked /> Private</label>
         <button id="ob-create-repo" class="btn btn-secondary" type="button">Create Repository</button>
       </div>
       <p id="ob-repo-chosen" class="hint">No repository selected yet.</p>
       <div class="nav-row">
         <button class="btn btn-secondary prev-btn" type="button" data-prev="1">Back</button>
-        <button class="btn btn-secondary next-btn" type="button" data-next="3">Continue</button>
+        <button id="ob-next-2" class="btn btn-secondary next-btn" type="button" data-next="3" disabled>Continue</button>
       </div>
     </section>
 
@@ -93,10 +98,10 @@
     <!-- Step 4: Optional AI -->
     <section class="card step-panel hidden" data-panel="4">
       <h2>Step 4: Optional AI Configuration (BYOK)</h2>
-      <p class="hint">AI is <strong>disabled by default</strong> and no API key is required. You can skip this step and configure it later in Settings.</p>
+      <p class="hint">AI is <strong>disabled by default</strong> and no API key is required. You can skip this step and use the built-in manual explanation editor.</p>
       <label class="checkbox-label">
         <input id="ob-ai-enabled" type="checkbox" />
-        Enable optional AI explanations (for Phase 19)
+        Enable optional AI explanations
       </label>
       <div class="grid-2">
         <label class="field">
@@ -122,8 +127,8 @@
 
     <!-- Step 5: Finish -->
     <section class="card step-panel hidden" data-panel="5">
-      <h2>Step 5: You're Ready</h2>
-      <p>Your LeetSync Phase 18 setup is complete. Open any LeetCode problem and click the LeetSync toolbar icon to test extraction.</p>
+      <h2>Step 5: Review &amp; Finish</h2>
+      <p>Review your verified configuration below. Once finished, open any LeetCode problem and click the LeetSync toolbar icon to synchronize your solution to GitHub.</p>
       <ul class="summary-list" id="ob-summary"></ul>
       <div class="nav-row">
         <button class="btn btn-secondary prev-btn" type="button" data-prev="4">Back</button>

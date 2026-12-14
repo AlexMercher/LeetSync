@@ -11,7 +11,7 @@
  * in-memory state; all persistent/transient state lives in chrome.storage.local.
  */
 
-import { StorageManager } from "./storage/storage-manager.js";
+import { StorageManager, evaluateSetupHealth } from "./storage/storage-manager.js";
 import { AuthManager } from "./core/auth-manager.js";
 import { RepositoryManager } from "./core/repository-manager.js";
 import { SyncManager } from "./core/sync-manager.js";
@@ -293,7 +293,30 @@ async function dispatchTrustedMessage(message) {
     case MESSAGE_TYPES.CLEAR_AI_CREDENTIALS:
       return { success: true, ...(await storage.clearAiCredentials()) };
 
-    case MESSAGE_TYPES.COMPLETE_ONBOARDING:
+    case MESSAGE_TYPES.COMPLETE_ONBOARDING: {
+      const tokenCheck = await authManager.validateStoredToken();
+      if (!tokenCheck.success) {
+        return {
+          success: false,
+          errorCode: "GITHUB_AUTH_REQUIRED",
+          message: tokenCheck.message || "GitHub authentication is required before finishing onboarding.",
+        };
+      }
+      const [prefs, auth, onboarding] = await Promise.all([
+        storage.getPreferences(),
+        storage.getAuth(),
+        storage.getOnboarding(),
+      ]);
+      const health = evaluateSetupHealth({ preferences: prefs, auth, onboarding });
+      if (!health.isConfigured) {
+        return {
+          success: false,
+          errorCode: "INCOMPLETE_CONFIGURATION",
+          missingItems: health.missingItems,
+          recommendedStep: health.recommendedStep,
+          message: `Cannot complete onboarding. Missing: ${health.missingItems.join(", ")}.`,
+        };
+      }
       return {
         success: true,
         onboarding: await storage.saveOnboarding({
@@ -303,6 +326,7 @@ async function dispatchTrustedMessage(message) {
           ...(payload && typeof payload === "object" ? payload : {}),
         }),
       };
+    }
 
     case MESSAGE_TYPES.OPEN_OPTIONS:
       await chrome.runtime.openOptionsPage();
@@ -333,6 +357,15 @@ async function dispatchTrustedMessage(message) {
 
     case MESSAGE_TYPES.CONFIRM_REPO_INIT:
       return syncManager.confirmRepoInit(payload.jobId, Boolean(payload.approved));
+
+    case MESSAGE_TYPES.CONFIRM_STATE_INIT:
+      return syncManager.confirmStateInit(payload.jobId, Boolean(payload.approved));
+
+    case MESSAGE_TYPES.ANALYZE_LEGACY_RECOVERY:
+      return syncManager.analyzeLegacyRecovery(payload.jobId);
+
+    case MESSAGE_TYPES.CONFIRM_LEGACY_RECOVERY:
+      return syncManager.confirmLegacyRecovery(payload.jobId, Boolean(payload.approved));
 
     case MESSAGE_TYPES.CONFIRM_OVERWRITE:
       return syncManager.confirmOverwrite(payload.jobId, Boolean(payload.approved));

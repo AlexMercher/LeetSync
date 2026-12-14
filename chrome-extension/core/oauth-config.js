@@ -7,7 +7,7 @@
  * for public clients uses only the public client_id.
  */
 
-export const PRODUCTION_GITHUB_CLIENT_ID = "";
+export const PRODUCTION_GITHUB_CLIENT_ID = "YOUR_ACTUAL_CLIENT_ID";
 
 /**
  * Resolves the effective GitHub OAuth Client ID and active configuration mode.
@@ -21,7 +21,7 @@ export function resolveGitHubClientId(customOverride = "") {
   }
 
   const prod = typeof PRODUCTION_GITHUB_CLIENT_ID === "string" ? PRODUCTION_GITHUB_CLIENT_ID.trim() : "";
-  if (prod) {
+  if (prod && !prod.startsWith("YOUR_")) {
     return { clientId: prod, mode: "production" };
   }
 

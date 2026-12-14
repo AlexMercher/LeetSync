@@ -8,10 +8,14 @@ const syncStageEl = document.getElementById("sync-stage");
 const problemDetectionEl = document.getElementById("problem-detection");
 const codeSourceSelect = document.getElementById("code-source-select");
 const syncBtn = document.getElementById("btn-sync");
-const extractBtn = document.getElementById("btn-extract");
 const errorBox = document.getElementById("error-box");
 
 const repoInitCard = document.getElementById("repo-init-card");
+const stateInitCard = document.getElementById("state-init-card");
+const legacyRecoveryCard = document.getElementById("legacy-recovery-card");
+const legacyRecoveryPreview = document.getElementById("legacy-recovery-preview");
+const analyzeRecoveryBtn = document.getElementById("btn-analyze-recovery");
+const approveRecoveryBtn = document.getElementById("btn-approve-recovery");
 const overwriteCard = document.getElementById("overwrite-card");
 const overwriteSummary = document.getElementById("overwrite-summary");
 const explanationCard = document.getElementById("explanation-card");
@@ -88,6 +92,8 @@ function renderExtraction(extraction) {
 function renderJob(job) {
   currentJob = job;
   repoInitCard.classList.add("hidden");
+  stateInitCard.classList.add("hidden");
+  legacyRecoveryCard.classList.add("hidden");
   overwriteCard.classList.add("hidden");
   explanationCard.classList.add("hidden");
   syncSuccessCard.classList.add("hidden");
@@ -112,6 +118,34 @@ function renderJob(job) {
 
   if (job.status === "awaiting_repo_init_approval") {
     repoInitCard.classList.remove("hidden");
+  } else if (job.status === "awaiting_state_init_approval") {
+    stateInitCard.classList.remove("hidden");
+  } else if (job.status === "awaiting_legacy_recovery") {
+    legacyRecoveryCard.classList.remove("hidden");
+    const preview = job.recoveryPreview;
+    if (preview) {
+      const langs = Object.entries(preview.languageCounts || {})
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(", ") || "none";
+      const lines = [
+        `Strategy: ${preview.strategy}`,
+        `Problems discovered: ${preview.problemsDiscovered?.length || 0}`,
+        `Solution files: ${preview.solutionFiles?.length || 0}`,
+        `Languages: ${langs}`,
+      ];
+      if (preview.missingOrAmbiguous?.length > 0) {
+        lines.push(`Missing/ambiguous: ${preview.missingOrAmbiguous.join("; ")}`);
+        lines.push("Manual recovery: Restore .leetsync-state.json via Git history or LeetSync Desktop.");
+      }
+      legacyRecoveryPreview.textContent = lines.join("\n");
+      legacyRecoveryPreview.classList.remove("hidden");
+      approveRecoveryBtn.classList.toggle("hidden", !preview.safeToRecover);
+      analyzeRecoveryBtn.classList.add("hidden");
+    } else {
+      legacyRecoveryPreview.classList.add("hidden");
+      approveRecoveryBtn.classList.add("hidden");
+      analyzeRecoveryBtn.classList.remove("hidden");
+    }
   } else if (job.status === "awaiting_overwrite") {
     overwriteSummary.textContent = `Problem #${job.problemNumber} (${job.language}) already exists at ${job.paths.solutionPath}. Existing content differs from your extracted code. Overwrite?`;
     overwriteExistingCode.textContent = (job.inspection?.existingSolution?.content || "").split("\n").slice(0, 8).join("\n");
@@ -179,9 +213,16 @@ async function init() {
   let auth = null;
   let preferences = null;
   let syncJob = null;
+  let setupHealth = null;
+
+  if (!statusResp?.success || !statusResp.status) {
+    githubStatusEl.textContent = "Error";
+    githubStatusEl.className = "badge badge-error";
+    showError(statusResp?.message || "Failed to load extension status from service worker.");
+  }
 
   if (statusResp?.success && statusResp.status) {
-    ({ auth, preferences, syncJob } = statusResp.status);
+    ({ auth, preferences, syncJob, setupHealth } = statusResp.status);
     const { extractionCache } = statusResp.status;
 
     if (preferences?.theme) {
@@ -200,6 +241,17 @@ async function init() {
       ? `${auth.selectedRepo.fullName} (${auth.selectedRepo.selectedBranch})`
       : "Not selected";
 
+    if (setupHealth && !setupHealth.isConfigured) {
+      const repairCard = document.getElementById("setup-repair-card");
+      const repairTitle = document.getElementById("setup-repair-title");
+      const repairMsg = document.getElementById("setup-repair-msg");
+      repairTitle.textContent = setupHealth.onboardingNeedsRepair
+        ? "Setup Repair Required"
+        : "Complete Setup";
+      repairMsg.textContent = `Missing: ${setupHealth.missingItems.join(", ")}. Your existing settings were preserved.`;
+      repairCard.classList.remove("hidden");
+    }
+
     codeSourceSelect.value = preferences.codeSource === "editor" ? "editor" : "accepted_submission";
 
     if (syncJob) {
@@ -215,7 +267,6 @@ async function init() {
     const parsed = parseLeetCodeProblemUrl(activeTab.url);
     if (parsed.valid) {
       problemDetectionEl.textContent = parsed.slug;
-      extractBtn.disabled = false;
       syncBtn.disabled = false;
 
       const decision = shouldAutoStartSync({
@@ -232,39 +283,15 @@ async function init() {
       }
     } else {
       problemDetectionEl.textContent = "Not a LeetCode problem";
-      extractBtn.disabled = true;
       syncBtn.disabled = true;
     }
   } else {
     problemDetectionEl.textContent = "No active tab";
-    extractBtn.disabled = true;
     syncBtn.disabled = true;
   }
 }
 
 syncBtn.addEventListener("click", runSync);
-
-extractBtn.addEventListener("click", async () => {
-  clearError();
-  extractBtn.disabled = true;
-  extractBtn.textContent = "Extracting...";
-  try {
-    const resp = await chrome.runtime.sendMessage({
-      type: MESSAGE_TYPES.EXTRACT_ACTIVE_PROBLEM,
-      payload: { tabId: activeTabId, codeSource: codeSourceSelect.value },
-    });
-    if (!resp?.success) {
-      showError(resp?.message || "Extraction failed.");
-      return;
-    }
-    renderExtraction(resp.extraction);
-  } catch (err) {
-    showError(`Unexpected error: ${err.message}`);
-  } finally {
-    extractBtn.disabled = false;
-    extractBtn.textContent = "Extract Only";
-  }
-});
 
 document.getElementById("btn-approve-init").addEventListener("click", async () => {
   if (!currentJob) return;
@@ -279,6 +306,59 @@ document.getElementById("btn-cancel-init").addEventListener("click", async () =>
   if (!currentJob) return;
   const resp = await chrome.runtime.sendMessage({
     type: MESSAGE_TYPES.CONFIRM_REPO_INIT,
+    payload: { jobId: currentJob.jobId, approved: false },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-approve-state-init").addEventListener("click", async () => {
+  if (!currentJob) return;
+  clearError();
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_STATE_INIT,
+    payload: { jobId: currentJob.jobId, approved: true },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-cancel-state-init").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_STATE_INIT,
+    payload: { jobId: currentJob.jobId, approved: false },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+analyzeRecoveryBtn.addEventListener("click", async () => {
+  if (!currentJob) return;
+  clearError();
+  analyzeRecoveryBtn.disabled = true;
+  analyzeRecoveryBtn.textContent = "Analyzing...";
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.ANALYZE_LEGACY_RECOVERY,
+    payload: { jobId: currentJob.jobId },
+  });
+  analyzeRecoveryBtn.disabled = false;
+  analyzeRecoveryBtn.textContent = "Analyze Existing Repository";
+  if (resp?.job) renderJob(resp.job);
+});
+
+approveRecoveryBtn.addEventListener("click", async () => {
+  if (!currentJob) return;
+  clearError();
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_LEGACY_RECOVERY,
+    payload: { jobId: currentJob.jobId, approved: true },
+  });
+  if (resp?.job) renderJob(resp.job);
+  else if (!resp?.success) showError(resp?.message || "Recovery failed.");
+});
+
+document.getElementById("btn-cancel-recovery").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_LEGACY_RECOVERY,
     payload: { jobId: currentJob.jobId, approved: false },
   });
   if (resp?.job) renderJob(resp.job);
@@ -371,6 +451,10 @@ document.getElementById("btn-options").addEventListener("click", () => {
 });
 
 document.getElementById("btn-onboarding").addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: MESSAGE_TYPES.OPEN_ONBOARDING });
+});
+
+document.getElementById("btn-resume-setup").addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: MESSAGE_TYPES.OPEN_ONBOARDING });
 });
 

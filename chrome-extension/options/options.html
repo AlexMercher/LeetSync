@@ -43,8 +43,8 @@
           <strong id="gh-oauth-mode">Checking...</strong>
         </div>
         <label class="field">
-          <span>Development Override: Custom GitHub OAuth Client ID (Optional if Production ID is set)</span>
-          <input id="gh-client-id" type="text" placeholder="Leave blank for Production, or enter Ov23li..." autocomplete="off" />
+          <span>Custom GitHub OAuth Client ID (Optional)</span>
+          <input id="gh-client-id" type="text" placeholder="Leave blank for default, or enter Ov23li..." autocomplete="off" />
         </label>
         <div class="actions">
           <button id="btn-gh-signin" class="btn btn-primary" type="button">Sign in with GitHub (Device Flow)</button>
@@ -108,7 +108,7 @@
 
       <label class="checkbox-label">
         <input id="pref-review-ai" type="checkbox" checked />
-        Review AI explanations before pushing (Phase 19)
+        Review AI explanations before pushing
       </label>
 
       <div class="actions">
@@ -120,12 +120,12 @@
     <section class="card">
       <h2>Optional AI Configuration (Bring Your Own Key)</h2>
       <p class="hint">
-        AI explanation generation is <strong>disabled by default</strong>. Phase 18 stores optional BYOK configuration locally only and never sends your code or problem data to any AI provider.
+        AI explanation generation is <strong>disabled by default</strong> and experimental. LeetSync stores your optional BYOK configuration locally and only sends code/metadata when you trigger AI generation.
       </p>
 
       <label class="checkbox-label">
         <input id="ai-enabled" type="checkbox" />
-        Enable optional AI explanations (for Phase 19)
+        Enable optional AI explanations
       </label>
 
       <div class="grid-2">

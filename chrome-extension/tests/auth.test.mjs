@@ -120,3 +120,59 @@ test("AuthManager handles pending, slow_down, service-worker suspension, denial,
   assert.equal(expired.status, "expired_token");
   assert.equal((await storage.getAuth()).deviceFlow, null);
 });
+
+test("AuthManager refreshes expiring OAuth access token and clears auth when refresh fails", async () => {
+  const storage = new StorageManager(createMemoryStorage());
+  await storage.savePreferences({ githubClientId: "Ov23liRefreshClient" });
+  await storage.saveAuth({
+    accessToken: "ghu_old_expiring",
+    refreshToken: "ghr_valid_refresh",
+    expiresAt: Date.now() - 5000, // already expired
+    refreshTokenExpiresAt: Date.now() + 3600000,
+    user: { login: "octocat" },
+  });
+
+  const refreshFetch = async (url, init = {}) => {
+    if (url.includes("/login/oauth/access_token")) {
+      assert.match(String(init.body), /grant_type=refresh_token/);
+      assert.match(String(init.body), /refresh_token=ghr_valid_refresh/);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: "ghu_new_refreshed",
+          refresh_token: "ghr_new_refresh",
+          expires_in: 28800,
+          refresh_token_expires_in: 15811200,
+          token_type: "bearer",
+        }),
+      };
+    }
+    if (url.endsWith("/user")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "repo" },
+        json: async () => ({ login: "octocat", id: 1, name: "Octo" }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const auth = new AuthManager(storage, refreshFetch);
+  const res = await auth.validateStoredToken();
+  assert.equal(res.success, true);
+  assert.equal((await storage.getAuth()).accessToken, "ghu_new_refreshed");
+
+  // If refresh fails, clears auth and signals reauthentication_required
+  await storage.saveAuth({ expiresAt: Date.now() - 1000 });
+  const failingRefresh = new AuthManager(storage, async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ error: "bad_refresh_token" }),
+  }));
+  const failRes = await failingRefresh.validateStoredToken();
+  assert.equal(failRes.success, false);
+  assert.equal(failRes.status, "reauthentication_required");
+  assert.equal((await storage.getAuth()).accessToken, "");
+});

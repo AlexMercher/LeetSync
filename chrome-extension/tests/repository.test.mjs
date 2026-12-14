@@ -63,4 +63,21 @@ test("RepositoryManager lists paginated repos, detects LeetSync markers, and per
   });
   assert.equal(selRes.success, true);
   assert.equal((await storage.getAuth()).selectedRepo.fullName, "octocat/leetsync");
+
+  // Read-only repo (canPush: false) is rejected
+  const readOnly = await repoMgr.selectRepository({
+    owner: "octocat",
+    name: "readonly",
+    canPush: false,
+  });
+  assert.equal(readOnly.success, false);
+  assert.equal(readOnly.errorCode, "INSUFFICIENT_REPO_PERMISSIONS");
+
+  // Unauthenticated repo listing and selection are rejected
+  await storage.clearAuth();
+  const unauthList = await repoMgr.listRepositories();
+  assert.equal(unauthList.success, false);
+  const unauthSel = await repoMgr.selectRepository({ owner: "octocat", name: "leetsync" });
+  assert.equal(unauthSel.success, false);
+  assert.equal(unauthSel.errorCode, "UNAUTHENTICATED");
 });

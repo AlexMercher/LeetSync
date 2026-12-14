@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeetSync Chrome Extension — Privacy Policy</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 760px;
+      margin: 40px auto;
+      padding: 0 20px;
+      line-height: 1.6;
+      color: #1f2328;
+      background: #ffffff;
+    }
+    h1, h2 { color: #0969da; }
+    code { background: #f6f8fa; padding: 2px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>LeetSync Chrome Extension — Privacy Policy</h1>
+  <p><strong>Effective Date:</strong> December 15, 2026</p>
+  <p>LeetSync is a client-side Chrome extension that extracts your LeetCode solutions and synchronizes them to your selected GitHub repository. LeetSync operates without any developer-hosted backend server and collects zero analytics or telemetry.</p>
+
+  <h2>1. Data Accessed &amp; Processed</h2>
+  <ul>
+    <li><strong>LeetCode Problem &amp; Solution Data:</strong> When you click the LeetSync toolbar icon on a <code>leetcode.com/problems/*</code> page, LeetSync reads the problem's public metadata (number, title, slug, difficulty, canonical URL) and either your latest accepted submission (via your active browser session) or your current editor code. LeetSync never collects LeetCode passwords or exports session cookies.</li>
+    <li><strong>GitHub Account &amp; Repository Data:</strong> When you sign in via GitHub OAuth Device Flow, LeetSync stores your GitHub OAuth token and user profile locally to list repositories, inspect/recover <code>.leetsync.json</code> and <code>.leetsync-state.json</code>, and publish atomic commits to the repository and branch you select.</li>
+    <li><strong>Optional AI Explanations (BYOK):</strong> AI explanation generation is disabled by default. Only if you explicitly enable an AI provider and supply your own API key will LeetSync transmit the problem title, programming language, verification status, and your solution code directly to your selected provider (OpenAI, Anthropic, or Google Gemini). GitHub tokens, cookies, and API keys are never included in prompts.</li>
+    <li><strong>Drafts &amp; Job State:</strong> Explanation drafts and active sync job state are stored locally in <code>chrome.storage.local</code> for recovery if the popup closes or the service worker suspends.</li>
+  </ul>
+
+  <h2>2. Local Storage &amp; Security</h2>
+  <p>All credentials and preferences are stored locally in <code>chrome.storage.local</code> (never <code>chrome.storage.sync</code>). Note that <code>chrome.storage.local</code> is profile-scoped storage and not an encrypted hardware vault. Credentials are isolated to trusted extension contexts and are never exposed to web page scripts or committed to GitHub.</p>
+
+  <h2>3. Data Deletion &amp; Control</h2>
+  <p>You can remove your GitHub session at any time via <strong>Settings &rarr; Sign Out</strong>, remove your AI key via <strong>Settings &rarr; Remove Saved API Key</strong>, or uninstall the extension to erase all local extension storage.</p>
+</body>
+</html>

@@ -118,6 +118,7 @@ export function generateProblemReadme({
   submissionStatus,
   explanation,
   existingReadme = "",
+  includeProblemStatement = false,
   now = new Date(),
 }) {
   const title = `${metadata.problemNumber}. ${metadata.problemTitle}`;
@@ -130,7 +131,7 @@ export function generateProblemReadme({
   const problemLines = [`## Problem`, "", metadata.url];
   if (metadata.isPaidOnly) {
     problemLines.push("", "*Premium question — full statement is not redistributed. See the canonical LeetCode link above.*");
-  } else if (metadata.problemStatement) {
+  } else if (includeProblemStatement && metadata.problemStatement) {
     problemLines.push("", metadata.problemStatement);
     if (Array.isArray(metadata.examples) && metadata.examples.length > 0) {
       problemLines.push("", ...metadata.examples);

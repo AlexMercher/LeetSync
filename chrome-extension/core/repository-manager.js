@@ -3,10 +3,18 @@
  * LeetSync repository detection (Phase 18 — no solution pushing).
  */
 
-import { IDENTITY_FILE_NAME, STATE_FILE_NAME } from "./contracts.js";
-import { parseState } from "./state-manager.js";
+import { IDENTITY_FILE_NAME, STATE_FILE_NAME, VALID_DIFFICULTIES } from "./contracts.js";
+import { emptyState, parseState } from "./state-manager.js";
 
 const GITHUB_API_BASE = "https://api.github.com";
+const EXT_TO_LANG = Object.freeze({
+  cpp: "cpp",
+  py: "python",
+  java: "java",
+  js: "javascript",
+  cs: "csharp",
+});
+const SOLUTION_TREE_REGEX = /^(\d{4,})-([a-z0-9][a-z0-9-]*)\/solution\.(cpp|py|java|js|cs)$/;
 
 export function encodeUtf8Base64(text) {
   const bytes = new TextEncoder().encode(String(text ?? ""));
@@ -108,6 +116,7 @@ export class RepositoryManager {
             isPrivate: Boolean(item.private),
             defaultBranch: item.default_branch || "main",
             htmlUrl: item.html_url || "",
+            canPush: item.permissions ? Boolean(item.permissions.push || item.permissions.admin || item.permissions.maintain) : true,
           });
         }
 
@@ -239,6 +248,13 @@ export class RepositoryManager {
       }
 
       const repoData = await repoResp.json();
+      if (repoData.permissions && !repoData.permissions.push && !repoData.permissions.admin && !repoData.permissions.maintain) {
+        return {
+          success: false,
+          errorCode: "INSUFFICIENT_REPO_PERMISSIONS",
+          message: `Authenticated GitHub user does not have push/write permission for ${owner}/${name}.`,
+        };
+      }
       const targetBranch = branch || repoData.default_branch || "main";
 
       const [identityExists, stateExists] = await Promise.all([
@@ -273,8 +289,21 @@ export class RepositoryManager {
    * @param {{ fullName: string, owner: string, name: string, defaultBranch?: string, selectedBranch?: string, isPrivate?: boolean, isLeetSyncRepo?: boolean }} repo
    */
   async selectRepository(repo) {
+    try {
+      await this._requireToken();
+    } catch {
+      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub before selecting a repository." };
+    }
+
     if (!repo || !repo.owner || !repo.name) {
       return { success: false, message: "Invalid repository selection." };
+    }
+    if (repo.canPush === false) {
+      return {
+        success: false,
+        errorCode: "INSUFFICIENT_REPO_PERMISSIONS",
+        message: `You do not have write permission to ${repo.fullName || `${repo.owner}/${repo.name}`}.`,
+      };
     }
 
     const defaultBranch = repo.defaultBranch || "main";
@@ -305,28 +334,88 @@ export class RepositoryManager {
     if (resp.status === 404) {
       return { exists: false, content: null, sha: null };
     }
+    if (resp.status === 401) {
+      const err = new Error("GitHub authorization expired or revoked.");
+      err.errorCode = "REVOKED_OR_EXPIRED";
+      throw err;
+    }
+    if (resp.status === 403) {
+      const err = new Error(`Permission denied or rate-limited reading ${filePath} (HTTP 403).`);
+      err.errorCode = "PERMISSION_ERROR";
+      throw err;
+    }
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} reading ${filePath}`);
+      const err = new Error(`HTTP ${resp.status} reading ${filePath}`);
+      err.errorCode = "GITHUB_API_ERROR";
+      throw err;
     }
     const data = await resp.json();
     const content = data.encoding === "base64" ? decodeUtf8Base64(data.content) : String(data.content || "");
     return { exists: true, content, sha: data.sha || null };
   }
 
+  _validateIdentityMarker(rawContent) {
+    try {
+      const parsed = JSON.parse(rawContent);
+      return Boolean(
+        parsed &&
+          typeof parsed === "object" &&
+          Number(parsed.version) === 1 &&
+          parsed.created_by === "LeetSync"
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  async _scanSolutionFilesInTree(token, owner, repoName, treeSha) {
+    const url = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`;
+    const resp = await this._fetch(url, { headers: this._headers(token) });
+    if (resp.status === 401) {
+      const err = new Error("GitHub authorization expired or revoked.");
+      err.errorCode = "REVOKED_OR_EXPIRED";
+      throw err;
+    }
+    if (resp.status === 403) {
+      const err = new Error("Permission denied or rate-limited inspecting repository tree.");
+      err.errorCode = "PERMISSION_ERROR";
+      throw err;
+    }
+    if (!resp.ok) {
+      const err = new Error(`Failed to inspect repository tree (HTTP ${resp.status}).`);
+      err.errorCode = "TREE_READ_FAILED";
+      throw err;
+    }
+    const data = await resp.json();
+    const entries = Array.isArray(data.tree) ? data.tree : [];
+    const solutions = [];
+    for (const item of entries) {
+      if (item.type !== "blob" || typeof item.path !== "string") continue;
+      const m = item.path.match(SOLUTION_TREE_REGEX);
+      if (m) {
+        solutions.push({
+          path: item.path,
+          folderName: `${m[1]}-${m[2]}`,
+          problemNumber: Number.parseInt(m[1], 10),
+          problemSlug: m[2],
+          language: EXT_TO_LANG[m[3]],
+          sha: item.sha || "",
+        });
+      }
+    }
+    return { solutions, truncated: Boolean(data.truncated) };
+  }
+
   /**
-   * Inspects target repository at a consistent commit revision (headSha).
-   * Classifies repository as:
-   *   - "empty_repo"
-   *   - "compatible_leetsync"
-   *   - "non_empty_uninitialized"
-   *   - "invalid_state"
+   * Inspects target repository at a consistent commit revision (headSha) and
+   * classifies it into one of the 9 explicit repository states (A-I).
    */
   async inspectRepositoryAtRevision({ owner, name, branch, solutionPath, readmePath }) {
     let token;
     try {
       token = await this._requireToken();
     } catch {
-      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
+      return { success: false, repoStatus: "network_or_permission_error", errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
     }
 
     const encOwner = encodeURIComponent(owner);
@@ -340,7 +429,10 @@ export class RepositoryManager {
       );
 
       if (refResp.status === 401) {
-        return { success: false, errorCode: "REVOKED_OR_EXPIRED", message: "GitHub authorization expired or revoked." };
+        return { success: false, repoStatus: "network_or_permission_error", errorCode: "REVOKED_OR_EXPIRED", message: "GitHub authorization expired or revoked." };
+      }
+      if (refResp.status === 403) {
+        return { success: false, repoStatus: "network_or_permission_error", errorCode: "PERMISSION_ERROR", message: `Permission denied or rate-limited accessing ${owner}/${name}.` };
       }
 
       if (refResp.status === 404 || refResp.status === 409) {
@@ -355,6 +447,7 @@ export class RepositoryManager {
             if (Array.isArray(branchList) && branchList.length > 0) {
               return {
                 success: false,
+                repoStatus: "network_or_permission_error",
                 errorCode: "BRANCH_NOT_FOUND",
                 message: `Branch '${branch}' does not exist in ${owner}/${name}. Update your selected branch in Settings.`,
               };
@@ -379,6 +472,7 @@ export class RepositoryManager {
       if (!refResp.ok) {
         return {
           success: false,
+          repoStatus: "network_or_permission_error",
           errorCode: "REF_READ_FAILED",
           message: `Failed to read branch '${branch}' (HTTP ${refResp.status}).`,
         };
@@ -387,15 +481,18 @@ export class RepositoryManager {
       const refData = await refResp.json();
       const headSha = refData?.object?.sha;
       if (!headSha) {
-        return { success: false, errorCode: "REF_INVALID", message: "Branch reference missing commit SHA." };
+        return { success: false, repoStatus: "network_or_permission_error", errorCode: "REF_INVALID", message: "Branch reference missing commit SHA." };
       }
 
       const commitResp = await this._fetch(
         `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/commits/${headSha}`,
         { headers: this._headers(token) }
       );
+      if (commitResp.status === 401 || commitResp.status === 403) {
+        return { success: false, repoStatus: "network_or_permission_error", errorCode: "PERMISSION_ERROR", message: `Permission denied reading HEAD commit (HTTP ${commitResp.status}).` };
+      }
       if (!commitResp.ok) {
-        return { success: false, errorCode: "COMMIT_READ_FAILED", message: `Failed to read HEAD commit (HTTP ${commitResp.status}).` };
+        return { success: false, repoStatus: "network_or_permission_error", errorCode: "COMMIT_READ_FAILED", message: `Failed to read HEAD commit (HTTP ${commitResp.status}).` };
       }
       const commitData = await commitResp.json();
       const baseTreeSha = commitData?.tree?.sha;
@@ -409,6 +506,9 @@ export class RepositoryManager {
           readmePath ? this.readFileAtRef(token, owner, name, readmePath, headSha) : { exists: false, content: null, sha: null },
         ]);
 
+      const validIdentity = identityFile.exists && this._validateIdentityMarker(identityFile.content);
+
+      // State B: neither marker nor state file
       if (!identityFile.exists && !stateFile.exists) {
         return {
           success: true,
@@ -425,31 +525,76 @@ export class RepositoryManager {
         };
       }
 
-      if (!stateFile.exists) {
+      // State D / E: marker exists, state file missing -> scan tree for existing solution files!
+      if (identityFile.exists && !stateFile.exists) {
+        if (!validIdentity) {
+          return {
+            success: false,
+            repoStatus: "invalid_marker",
+            errorCode: "INVALID_IDENTITY_MARKER",
+            message: `${IDENTITY_FILE_NAME} exists but is not a valid LeetSync v1 marker. Refusing to overwrite repository.`,
+          };
+        }
+
+        const scan = await this._scanSolutionFilesInTree(token, owner, name, baseTreeSha);
+        const repoStatus = scan.solutions.length === 0 ? "incomplete_marker_only" : "legacy_missing_state";
+
         return {
-          success: false,
-          repoStatus: "invalid_state",
-          errorCode: "STATE_FILE_MISSING",
-          message: `Repository has ${IDENTITY_FILE_NAME} but is missing ${STATE_FILE_NAME}. Refusing to overwrite repository state.`,
+          success: true,
+          repoStatus,
+          headSha,
+          baseTreeSha,
+          hasIdentityFile: true,
+          hasStateFile: false,
+          hasRootReadme: rootReadmeFile.exists,
+          state: null,
+          discoveredSolutions: scan.solutions,
+          treeTruncated: scan.truncated,
+          existingRootReadme: rootReadmeFile.content || "",
+          existingSolution,
+          existingProblemReadme,
         };
       }
 
+      // State F / G: state file exists -> parse & validate schema strictly
       const parsedState = parseState(stateFile.content);
       if (!parsedState.success) {
+        const repoStatus =
+          parsedState.errorCode === "UNSUPPORTED_SCHEMA_VERSION"
+            ? "unsupported_schema"
+            : "malformed_state";
         return {
           success: false,
-          repoStatus: "invalid_state",
+          repoStatus,
           errorCode: parsedState.errorCode,
           message: parsedState.message,
         };
       }
 
+      // State H: state file valid, but .leetsync.json marker missing
+      if (!identityFile.exists) {
+        return {
+          success: true,
+          repoStatus: "missing_marker_has_state",
+          headSha,
+          baseTreeSha,
+          hasIdentityFile: false,
+          hasStateFile: true,
+          hasRootReadme: rootReadmeFile.exists,
+          state: parsedState.state,
+          existingRootReadme: rootReadmeFile.content || "",
+          existingSolution,
+          existingProblemReadme,
+        };
+      }
+
+      // State C: valid marker and valid state file
       return {
         success: true,
         repoStatus: "compatible_leetsync",
         headSha,
         baseTreeSha,
-        hasIdentityFile: identityFile.exists,
+        hasIdentityFile: true,
         hasStateFile: true,
         hasRootReadme: rootReadmeFile.exists,
         state: parsedState.state,
@@ -460,8 +605,176 @@ export class RepositoryManager {
     } catch (err) {
       return {
         success: false,
-        errorCode: "NETWORK_ERROR",
-        message: `Error inspecting repository: ${err.message}`,
+        repoStatus: "network_or_permission_error",
+        errorCode: err.errorCode || "NETWORK_ERROR",
+        message: err.errorCode ? err.message : `Error inspecting repository: ${err.message}`,
+      };
+    }
+  }
+
+  /**
+   * Analyzes a legacy/incomplete repository missing .leetsync-state.json:
+   *   1. Checks Git commit history for a previously valid .leetsync-state.json.
+   *   2. Otherwise inspects discovered problem folders and README.md metadata.
+   * Never fabricates missing difficulty or synchronization dates.
+   */
+  async analyzeLegacyRecovery({ owner, name, branch, headSha, discoveredSolutions = [] }) {
+    let token;
+    try {
+      token = await this._requireToken();
+    } catch {
+      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
+    }
+
+    try {
+      // 1. Check Git history for a previous valid .leetsync-state.json
+      const commitsUrl = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/commits?path=${encodeURIComponent(STATE_FILE_NAME)}&sha=${encodeURIComponent(branch)}&per_page=5`;
+      const commitsResp = await this._fetch(commitsUrl, { headers: this._headers(token) });
+      if (commitsResp.ok) {
+        const commits = await commitsResp.json().catch(() => []);
+        for (const c of commits) {
+          if (!c?.sha) continue;
+          const histFile = await this.readFileAtRef(token, owner, name, STATE_FILE_NAME, c.sha);
+          if (histFile.exists) {
+            const parsed = parseState(histFile.content);
+            if (parsed.success) {
+              const histProblems = Object.values(parsed.state.problems || {});
+              return {
+                success: true,
+                strategy: "git_history",
+                safeToRecover: true,
+                sourceCommitSha: c.sha,
+                problemsDiscovered: histProblems.map((p) => ({
+                  problemNumber: p.problem_number,
+                  folderName: p.folder_name,
+                  problemTitle: p.problem_title,
+                  difficulty: p.difficulty,
+                  languages: p.languages,
+                  missingMetadata: [],
+                })),
+                solutionFiles: discoveredSolutions.map((s) => s.path),
+                languageCounts: parsed.state.language_counts,
+                difficultyCounts: {
+                  Easy: parsed.state.easy_count,
+                  Medium: parsed.state.medium_count,
+                  Hard: parsed.state.hard_count,
+                },
+                missingOrAmbiguous: [],
+                proposedState: parsed.state,
+              };
+            }
+          }
+        }
+      }
+
+      // 2. Reconstruct from discovered solution folders & their README.md files
+      const byProblem = new Map();
+      for (const sol of discoveredSolutions) {
+        if (!byProblem.has(sol.problemNumber)) {
+          byProblem.set(sol.problemNumber, {
+            problemNumber: sol.problemNumber,
+            problemSlug: sol.problemSlug,
+            folderName: sol.folderName,
+            languages: new Set(),
+            files: [],
+          });
+        }
+        const entry = byProblem.get(sol.problemNumber);
+        entry.languages.add(sol.language);
+        entry.files.push(sol.path);
+      }
+
+      const problemsDiscovered = [];
+      const missingOrAmbiguous = [];
+      const proposed = emptyState();
+      const difficultyCounts = { Easy: 0, Medium: 0, Hard: 0, Unknown: 0 };
+
+      for (const [, item] of [...byProblem.entries()].sort((a, b) => a[0] - b[0])) {
+        const readmeFile = await this.readFileAtRef(
+          token,
+          owner,
+          name,
+          `${item.folderName}/README.md`,
+          headSha
+        );
+
+        let problemTitle = "";
+        let difficulty = "";
+        let notes = "";
+        const missing = [];
+
+        if (readmeFile.exists && readmeFile.content) {
+          const titleMatch = readmeFile.content.match(/^#\s+\d+\.\s+(.+)$/m);
+          if (titleMatch) problemTitle = titleMatch[1].trim();
+          const diffMatch = readmeFile.content.match(/Difficulty-(Easy|Medium|Hard)-/i);
+          if (diffMatch) {
+            difficulty = diffMatch[1].charAt(0).toUpperCase() + diffMatch[1].slice(1).toLowerCase();
+          }
+          const notesMatch = readmeFile.content.match(/## My Notes\s+([\s\S]*?)(?:\n---\n|\n\*Generated by LeetSync|$)/);
+          if (notesMatch) notes = notesMatch[1].trim();
+        } else {
+          missing.push("README.md");
+        }
+
+        if (!problemTitle) missing.push("problemTitle");
+        if (!VALID_DIFFICULTIES.includes(difficulty)) missing.push("difficulty");
+
+        const langs = [...item.languages].sort();
+        if (missing.length > 0) {
+          missingOrAmbiguous.push(`${item.folderName} (missing: ${missing.join(", ")})`);
+        }
+
+        problemsDiscovered.push({
+          problemNumber: item.problemNumber,
+          folderName: item.folderName,
+          problemTitle: problemTitle || "(Unavailable)",
+          difficulty: difficulty || "Unknown",
+          languages: langs,
+          missingMetadata: missing,
+        });
+
+        if (VALID_DIFFICULTIES.includes(difficulty)) {
+          difficultyCounts[difficulty] += 1;
+          if (difficulty === "Easy") proposed.easy_count += 1;
+          else if (difficulty === "Medium") proposed.medium_count += 1;
+          else if (difficulty === "Hard") proposed.hard_count += 1;
+        } else {
+          difficultyCounts.Unknown += 1;
+        }
+
+        for (const l of langs) {
+          proposed.language_counts[l] = (proposed.language_counts[l] || 0) + 1;
+        }
+        proposed.total_solved += 1;
+        proposed.problems[String(item.problemNumber)] = {
+          problem_number: item.problemNumber,
+          problem_slug: item.problemSlug,
+          problem_title: problemTitle,
+          difficulty,
+          languages: langs,
+          folder_name: item.folderName,
+          last_synced: "",
+          notes,
+        };
+      }
+
+      const safeToRecover = missingOrAmbiguous.length === 0 && problemsDiscovered.length > 0;
+      return {
+        success: true,
+        strategy: safeToRecover ? "reconstructed_from_files" : "unrecoverable",
+        safeToRecover,
+        problemsDiscovered,
+        solutionFiles: discoveredSolutions.map((s) => s.path),
+        languageCounts: proposed.language_counts,
+        difficultyCounts,
+        missingOrAmbiguous,
+        proposedState: safeToRecover ? proposed : null,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: err.errorCode || "RECOVERY_ANALYSIS_FAILED",
+        message: `Failed to analyze repository for recovery: ${err.message}`,
       };
     }
   }

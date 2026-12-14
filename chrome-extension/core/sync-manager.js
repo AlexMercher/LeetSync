@@ -31,6 +31,8 @@ export const JOB_STATES = Object.freeze({
   CHECKING_REPOSITORY: "checking_repository",
   AWAITING_CODE_SOURCE: "awaiting_code_source",
   AWAITING_REPO_INIT_APPROVAL: "awaiting_repo_init_approval",
+  AWAITING_STATE_INIT_APPROVAL: "awaiting_state_init_approval",
+  AWAITING_LEGACY_RECOVERY: "awaiting_legacy_recovery",
   AWAITING_OVERWRITE: "awaiting_overwrite",
   GENERATING_EXPLANATION: "generating_explanation",
   AWAITING_MANUAL_EXPLANATION: "awaiting_manual_explanation",
@@ -209,6 +211,9 @@ export class SyncManager {
       extraction,
       inspection: null,
       repoInitApproved: false,
+      stateInitApproved: false,
+      recoveredState: null,
+      recoveryPreview: null,
       overwriteApproval: null,
       explanation: null,
       aiError: null,
@@ -275,7 +280,7 @@ export class SyncManager {
       }
     }
 
-    // Non-empty repo without LeetSync markers requires explicit user authorization
+    // State B: Non-empty repo without LeetSync markers requires explicit user authorization
     if (inspection.repoStatus === "non_empty_uninitialized" && !job.repoInitApproved) {
       const paused = await this._persistJob({
         ...job,
@@ -285,7 +290,37 @@ export class SyncManager {
       return { success: true, job: paused };
     }
 
-    const baseState = inspection.state || emptyState();
+    // State H: Valid state exists, but .leetsync.json marker is missing -> require explicit authorization to restore marker
+    if (inspection.repoStatus === "missing_marker_has_state" && !job.repoInitApproved) {
+      const paused = await this._persistJob({
+        ...job,
+        status: JOB_STATES.AWAITING_REPO_INIT_APPROVAL,
+        inspection,
+      });
+      return { success: true, job: paused };
+    }
+
+    // State D: Valid .leetsync.json marker, missing .leetsync-state.json, zero existing solutions
+    if (inspection.repoStatus === "incomplete_marker_only" && !job.stateInitApproved) {
+      const paused = await this._persistJob({
+        ...job,
+        status: JOB_STATES.AWAITING_STATE_INIT_APPROVAL,
+        inspection,
+      });
+      return { success: true, job: paused };
+    }
+
+    // State E: Valid .leetsync.json marker, missing .leetsync-state.json, existing solutions found -> legacy recovery
+    if (inspection.repoStatus === "legacy_missing_state" && !job.stateInitApproved) {
+      const paused = await this._persistJob({
+        ...job,
+        status: JOB_STATES.AWAITING_LEGACY_RECOVERY,
+        inspection,
+      });
+      return { success: true, job: paused };
+    }
+
+    const baseState = inspection.state || job.recoveredState || emptyState();
     const syncCase = detectSyncCase(job.problemNumber, job.language, baseState);
     const draft = await this.storage.getExplanationDraft(this._draftKey(job.problemNumber, job.language));
 
@@ -365,6 +400,74 @@ export class SyncManager {
       return this.cancelJob(jobId);
     }
     const updated = await this._persistJob({ ...job, repoInitApproved: true });
+    return this._inspectAndAdvance(updated);
+  }
+
+  async confirmStateInit(jobId, approved) {
+    const job = await this.storage.getSyncJob();
+    if (!job || job.jobId !== jobId || job.status !== JOB_STATES.AWAITING_STATE_INIT_APPROVAL) {
+      return { success: false, message: "No matching state initialization request." };
+    }
+    if (!approved) {
+      return this.cancelJob(jobId);
+    }
+    const updated = await this._persistJob({
+      ...job,
+      stateInitApproved: true,
+      recoveredState: emptyState(),
+    });
+    return this._inspectAndAdvance(updated);
+  }
+
+  async analyzeLegacyRecovery(jobId) {
+    const job = await this.storage.getSyncJob();
+    if (!job || job.jobId !== jobId || job.status !== JOB_STATES.AWAITING_LEGACY_RECOVERY) {
+      return { success: false, message: "No matching legacy recovery job." };
+    }
+    const analysis = await this.repo.analyzeLegacyRecovery({
+      owner: job.owner,
+      name: job.repoName,
+      branch: job.branch,
+      headSha: job.inspection?.headSha,
+      discoveredSolutions: job.inspection?.discoveredSolutions || [],
+    });
+    if (!analysis.success) {
+      return {
+        success: false,
+        job: await this._persistJob({
+          ...job,
+          status: JOB_STATES.FAILED,
+          error: { code: analysis.errorCode, message: analysis.message },
+        }),
+      };
+    }
+    const updated = await this._persistJob({
+      ...job,
+      recoveryPreview: analysis,
+    });
+    return { success: true, job: updated };
+  }
+
+  async confirmLegacyRecovery(jobId, approved) {
+    const job = await this.storage.getSyncJob();
+    if (!job || job.jobId !== jobId || job.status !== JOB_STATES.AWAITING_LEGACY_RECOVERY) {
+      return { success: false, message: "No matching legacy recovery request." };
+    }
+    if (!approved) {
+      return this.cancelJob(jobId);
+    }
+    if (!job.recoveryPreview?.safeToRecover || !job.recoveryPreview?.proposedState) {
+      return {
+        success: false,
+        message:
+          "Safe automatic state reconstruction is not possible due to missing problem metadata. Restore .leetsync-state.json via Git history or LeetSync Desktop.",
+      };
+    }
+    const updated = await this._persistJob({
+      ...job,
+      stateInitApproved: true,
+      recoveredState: job.recoveryPreview.proposedState,
+    });
     return this._inspectAndAdvance(updated);
   }
 
@@ -508,7 +611,7 @@ export class SyncManager {
 
     for (let attempt = 0; attempt <= MAX_CONCURRENCY_RETRIES; attempt += 1) {
       const inspection = currentJob.inspection;
-      const baseState = inspection.state || emptyState();
+      const baseState = inspection.state || currentJob.recoveredState || emptyState();
       const syncCase = detectSyncCase(currentJob.problemNumber, currentJob.language, baseState);
       const syncedAt = utcNowIso();
 

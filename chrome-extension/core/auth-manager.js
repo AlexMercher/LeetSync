@@ -14,8 +14,19 @@ import { resolveGitHubClientId } from "./oauth-config.js";
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_API_BASE = "https://api.github.com";
+const REQUEST_TIMEOUT_MS = 15000;
 
 export const DEFAULT_GITHUB_SCOPES = "repo";
+
+async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class AuthManager {
   /**
@@ -60,7 +71,7 @@ export class AuthManager {
         scope,
       });
 
-      const response = await this._fetch(GITHUB_DEVICE_CODE_URL, {
+      const response = await fetchWithTimeout(this._fetch, GITHUB_DEVICE_CODE_URL, {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -144,7 +155,7 @@ export class AuthManager {
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",
       });
 
-      const response = await this._fetch(GITHUB_ACCESS_TOKEN_URL, {
+      const response = await fetchWithTimeout(this._fetch, GITHUB_ACCESS_TOKEN_URL, {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -202,8 +213,16 @@ export class AuthManager {
         return userResult;
       }
 
+      const expiresAt = data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : 0;
+      const refreshTokenExpiresAt = data.refresh_token_expires_in
+        ? Date.now() + Number(data.refresh_token_expires_in) * 1000
+        : 0;
+
       await this.storage.saveAuth({
         accessToken: data.access_token,
+        refreshToken: data.refresh_token || "",
+        expiresAt,
+        refreshTokenExpiresAt,
         tokenType: data.token_type || "bearer",
         scope: data.scope || "",
         user: userResult.user,
@@ -241,7 +260,7 @@ export class AuthManager {
     }
 
     try {
-      const response = await this._fetch(`${GITHUB_API_BASE}/user`, {
+      const response = await fetchWithTimeout(this._fetch, `${GITHUB_API_BASE}/user`, {
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${token}`,
@@ -297,17 +316,111 @@ export class AuthManager {
   }
 
   /**
-   * Validates the currently stored token against GitHub.
-   * Clears revoked tokens automatically so UI reflects signed-out state.
+   * Refreshes an expiring GitHub user-to-server access token using refresh_token
+   * (public client flow, no client_secret). Clears auth if refresh fails or expired.
+   */
+  async refreshAccessToken() {
+    const auth = await this.storage.getAuth();
+    const prefs = await this.storage.getPreferences();
+    const resolved = resolveGitHubClientId(prefs.githubClientId || "");
+
+    if (!auth.refreshToken || !resolved.clientId) {
+      await this.storage.clearAuth();
+      return {
+        success: false,
+        status: "reauthentication_required",
+        message: "GitHub session expired. Please sign in again.",
+      };
+    }
+
+    if (auth.refreshTokenExpiresAt && Date.now() >= auth.refreshTokenExpiresAt) {
+      await this.storage.clearAuth();
+      return {
+        success: false,
+        status: "reauthentication_required",
+        message: "GitHub refresh token expired. Please sign in again.",
+      };
+    }
+
+    try {
+      const body = new URLSearchParams({
+        client_id: resolved.clientId,
+        grant_type: "refresh_token",
+        refresh_token: auth.refreshToken,
+      });
+
+      const response = await fetchWithTimeout(this._fetch, GITHUB_ACCESS_TOKEN_URL, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: body.toString(),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.error || !data.access_token) {
+        await this.storage.clearAuth();
+        return {
+          success: false,
+          status: "reauthentication_required",
+          message: data.error_description || "Failed to refresh GitHub session. Please sign in again.",
+        };
+      }
+
+      const expiresAt = data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : 0;
+      const refreshTokenExpiresAt = data.refresh_token_expires_in
+        ? Date.now() + Number(data.refresh_token_expires_in) * 1000
+        : auth.refreshTokenExpiresAt;
+
+      await this.storage.saveAuth({
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || auth.refreshToken,
+        expiresAt,
+        refreshTokenExpiresAt,
+        tokenType: data.token_type || auth.tokenType || "bearer",
+        scope: data.scope || auth.scope || "",
+        validatedAt: new Date().toISOString(),
+      });
+
+      return { success: true, status: "refreshed", accessToken: data.access_token };
+    } catch (err) {
+      return {
+        success: false,
+        status: "network_error",
+        message: `Network error refreshing GitHub token: ${err.message}`,
+      };
+    }
+  }
+
+  /**
+   * Validates the currently stored token against GitHub, refreshing automatically
+   * if expiring/expired and a refresh token is available.
    */
   async validateStoredToken() {
-    const auth = await this.storage.getAuth();
+    let auth = await this.storage.getAuth();
     if (!auth.accessToken) {
       return { success: false, status: "unauthenticated", message: "Not signed in to GitHub." };
     }
 
+    // Proactively refresh if within 60s of expiry
+    if (auth.expiresAt && Date.now() >= auth.expiresAt - 60000) {
+      const refreshed = await this.refreshAccessToken();
+      if (!refreshed.success) {
+        return refreshed;
+      }
+      auth = await this.storage.getAuth();
+    }
+
     const result = await this.fetchAuthenticatedUser(auth.accessToken);
     if (result.status === "revoked_or_expired") {
+      if (auth.refreshToken) {
+        const refreshed = await this.refreshAccessToken();
+        if (refreshed.success) {
+          return this.fetchAuthenticatedUser(refreshed.accessToken);
+        }
+        return refreshed;
+      }
       await this.storage.clearAuth();
       return result;
     }
