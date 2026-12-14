@@ -1,8 +1,8 @@
-# LeetSync Chrome Extension (Phase 18)
+# LeetSync Chrome Extension (Phases 18–19)
 
-A standalone, zero-build Manifest V3 Chrome extension for LeetSync. It extracts LeetCode problem metadata and solutions, manages GitHub OAuth authentication and repository selection, and prepares desktop-compatible repository metadata without requiring Python, Node.js, or any build step.
+A standalone, zero-build Manifest V3 Chrome extension for LeetSync. It extracts LeetCode problem metadata and solutions, generates optional BYOK AI or manual explanations, and publishes atomic multi-file commits to your GitHub repository with full desktop repository compatibility.
 
-> **Phase 18 Scope**: Includes extension architecture, GitHub OAuth Device Flow, repository selection/creation, LeetCode metadata & code extraction (Mode A: Latest Accepted Submission, Mode B: Current Editor Code), onboarding, and optional BYOK AI settings. Actual GitHub committing/pushing and AI explanation generation belong to Phase 19.
+> **Phase 19 Status**: Synchronization engine, atomic Git Data API commits, manual explanation editor, BYOK AI adapters (OpenAI, Anthropic, Google Gemini), duplicate/concurrency handling, and job recovery are implemented and verified with mocked unit tests. Live Chrome/GitHub/LeetCode integration verification remains pending.
 
 ---
 
@@ -50,12 +50,20 @@ Synchronization/extraction is **never** triggered automatically on submission; i
 
 ---
 
-## Optional AI Configuration (BYOK)
+## Optional AI & Manual Explanations (Phase 19)
 
 - AI explanation generation is **disabled by default**.
 - Uses a **Bring Your Own Key (BYOK)** model exclusively (`OpenAI`, `Anthropic`, `Google Gemini`).
-- No API key is required during onboarding, and Phase 18 never sends your code or problem data to any AI provider.
-- You can remove saved API credentials at any time via **Settings → Remove Saved API Key**.
+- No API key is required; users without AI credentials use the built-in **Manual Explanation Editor** (`popup` or full-page `editor/editor.html`) with live Markdown preview and draft persistence.
+- When AI is enabled, LeetSync sends only the problem title, permitted description (omitted for premium questions), programming language, verification status, and your solution code. GitHub tokens, cookies, and API keys are never included in prompts or commits.
+- If AI fails (rate limit, timeout, invalid key, outage), your extracted code is preserved and you can retry or immediately write your explanation manually.
+
+## Synchronization, Duplicate Handling & Concurrency
+
+- **Atomic Multi-File Commits**: Uses GitHub's Git Data API (`blobs` → `tree` → `commit` → non-force `PATCH /git/refs/heads/<branch>`) to publish the solution file, problem `README.md`, `.leetsync-state.json`, and root `README.md` together in a single commit (`LeetCode <number>: <title>`).
+- **Repository Initialization**: Empty repositories are bootstrapped with `.leetsync.json` before atomic tree commits; non-empty repositories without LeetSync markers require explicit user approval and preserve unrelated files.
+- **Duplicate & No-Op Handling**: Identical Case B updates skip redundant commits; changed Case B solutions require explicit overwrite approval bound to the inspected commit/blob SHA.
+- **Optimistic Concurrency & Job Recovery**: Branch conflicts reload remote HEAD and re-check for stale overwrites before retrying (bounded to 2 retries); ambiguous network failures after ref updates verify whether the commit landed before reporting failure. Job state and explanation drafts persist in `chrome.storage.local` across service worker suspension.
 
 ---
 

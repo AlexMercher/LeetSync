@@ -14,6 +14,7 @@
 import { StorageManager } from "./storage/storage-manager.js";
 import { AuthManager } from "./core/auth-manager.js";
 import { RepositoryManager } from "./core/repository-manager.js";
+import { SyncManager } from "./core/sync-manager.js";
 import { MetadataManager, normalizeProblemMetadata } from "./core/metadata-manager.js";
 import { fetchLatestAcceptedSubmission } from "./content/submission.js";
 import { normalizeLanguage } from "./core/language-normalizer.js";
@@ -28,6 +29,7 @@ import { MESSAGE_TYPES, validateRuntimeMessage } from "./utils/messaging.js";
 const storage = new StorageManager();
 const authManager = new AuthManager(storage);
 const repositoryManager = new RepositoryManager(storage);
+const syncManager = new SyncManager({ storage, repositoryManager });
 const metadataManager = new MetadataManager();
 
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -309,6 +311,71 @@ async function dispatchTrustedMessage(message) {
     case MESSAGE_TYPES.OPEN_ONBOARDING:
       await chrome.tabs.create({ url: chrome.runtime.getURL("onboarding/onboarding.html") });
       return { success: true };
+
+    case MESSAGE_TYPES.OPEN_EDITOR:
+      await chrome.tabs.create({ url: chrome.runtime.getURL("editor/editor.html") });
+      return { success: true };
+
+    case MESSAGE_TYPES.START_SYNC: {
+      let extraction = payload.extraction;
+      if (!extraction) {
+        const extRes = await handleExtractActiveProblem({
+          tabId: payload.tabId,
+          codeSource: payload.codeSource,
+        });
+        if (!extRes.success) {
+          return extRes;
+        }
+        extraction = extRes.extraction;
+      }
+      return syncManager.startSync({ extraction, tabId: payload.tabId || null });
+    }
+
+    case MESSAGE_TYPES.CONFIRM_REPO_INIT:
+      return syncManager.confirmRepoInit(payload.jobId, Boolean(payload.approved));
+
+    case MESSAGE_TYPES.CONFIRM_OVERWRITE:
+      return syncManager.confirmOverwrite(payload.jobId, Boolean(payload.approved));
+
+    case MESSAGE_TYPES.SUBMIT_EXPLANATION:
+      return syncManager.submitExplanation(payload.jobId, payload.explanation);
+
+    case MESSAGE_TYPES.RETRY_AI_EXPLANATION:
+      return syncManager.retryAiExplanation(payload.jobId);
+
+    case MESSAGE_TYPES.USE_MANUAL_EXPLANATION: {
+      const job = await syncManager.getCurrentJob();
+      if (!job || (payload.jobId && job.jobId !== payload.jobId)) {
+        return { success: false, message: "No active sync job." };
+      }
+      const draft = await storage.getExplanationDraft(`${job.problemNumber}:${job.language}`);
+      const updated = await storage.saveSyncJob({
+        ...job,
+        status: "awaiting_manual_explanation",
+        explanation: draft || job.explanation || { approach: "", timeComplexity: "", spaceComplexity: "", notes: "" },
+        aiError: null,
+        updatedAt: new Date().toISOString(),
+      });
+      return { success: true, job: updated };
+    }
+
+    case MESSAGE_TYPES.CANCEL_SYNC_JOB:
+      return syncManager.cancelJob(payload.jobId);
+
+    case MESSAGE_TYPES.GET_SYNC_JOB:
+      return { success: true, job: await syncManager.getCurrentJob() };
+
+    case MESSAGE_TYPES.SAVE_EXPLANATION_DRAFT:
+      return {
+        success: true,
+        draft: await storage.saveExplanationDraft(payload.draftKey, payload.draft),
+      };
+
+    case MESSAGE_TYPES.GET_EXPLANATION_DRAFT:
+      return {
+        success: true,
+        draft: await storage.getExplanationDraft(payload.draftKey),
+      };
 
     default:
       return { success: false, message: `Unhandled message type: ${message.type}` };

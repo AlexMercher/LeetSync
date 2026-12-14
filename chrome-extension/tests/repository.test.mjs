@@ -17,7 +17,8 @@ test("RepositoryManager lists paginated repos, detects LeetSync markers, and per
   await storage.saveAuth({ accessToken: "gho_valid" });
 
   const mockFetch = async (url) => {
-    if (url.includes("/user/repos") && url.includes("&page=1")) {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.pathname.endsWith("/user/repos") && parsedUrl.searchParams.get("page") === "1") {
       return {
         ok: true,
         status: 200,
@@ -25,7 +26,7 @@ test("RepositoryManager lists paginated repos, detects LeetSync markers, and per
         json: async () => [{ id: 1, full_name: "octocat/repo-1", owner: { login: "octocat" }, name: "repo-1", private: true, default_branch: "main" }],
       };
     }
-    if (url.includes("/user/repos") && url.includes("&page=2")) {
+    if (parsedUrl.pathname.endsWith("/user/repos") && parsedUrl.searchParams.get("page") === "2") {
       return {
         ok: true,
         status: 200,

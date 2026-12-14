@@ -148,6 +148,35 @@ body {
   background: var(--primary-hover);
 }
 
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.input,
+.textarea {
+  width: 100%;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.link-btn {
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+}
+
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

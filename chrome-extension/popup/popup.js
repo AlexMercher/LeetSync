@@ -3,12 +3,30 @@ import { parseLeetCodeProblemUrl } from "../utils/url-parser.js";
 
 const githubStatusEl = document.getElementById("github-status");
 const repoStatusEl = document.getElementById("repo-status");
+const syncStageEl = document.getElementById("sync-stage");
 const problemDetectionEl = document.getElementById("problem-detection");
 const codeSourceSelect = document.getElementById("code-source-select");
+const syncBtn = document.getElementById("btn-sync");
 const extractBtn = document.getElementById("btn-extract");
 const errorBox = document.getElementById("error-box");
-const extractionCard = document.getElementById("extraction-card");
 
+const repoInitCard = document.getElementById("repo-init-card");
+const overwriteCard = document.getElementById("overwrite-card");
+const overwriteSummary = document.getElementById("overwrite-summary");
+const explanationCard = document.getElementById("explanation-card");
+const expHeading = document.getElementById("exp-heading");
+const expApproach = document.getElementById("exp-approach");
+const expTime = document.getElementById("exp-time");
+const expSpace = document.getElementById("exp-space");
+const expNotes = document.getElementById("exp-notes");
+const retryAiBtn = document.getElementById("btn-retry-ai");
+const syncSuccessCard = document.getElementById("sync-success-card");
+const syncCommitSha = document.getElementById("sync-commit-sha");
+const syncSuccessMsg = document.getElementById("sync-success-msg");
+const syncSolutionLink = document.getElementById("sync-solution-link");
+const syncCommitLink = document.getElementById("sync-commit-link");
+
+const extractionCard = document.getElementById("extraction-card");
 const extTitle = document.getElementById("ext-title");
 const extDifficulty = document.getElementById("ext-difficulty");
 const extLanguage = document.getElementById("ext-language");
@@ -19,6 +37,7 @@ const extTargetPath = document.getElementById("ext-target-path");
 const extCodePreview = document.getElementById("ext-code-preview");
 
 let activeTabId = null;
+let currentJob = null;
 
 function showError(message) {
   errorBox.textContent = message;
@@ -38,6 +57,7 @@ function difficultyBadgeClass(diff) {
 }
 
 function renderExtraction(extraction) {
+  if (!extraction) return;
   const { metadata, compatibilityPreview } = extraction;
   extTitle.textContent = `${metadata.problemNumber}. ${metadata.problemTitle}`;
   extDifficulty.textContent = metadata.difficulty;
@@ -54,11 +74,71 @@ function renderExtraction(extraction) {
     ? `${compatibilityPreview.folderName}/${compatibilityPreview.solutionFilename}`
     : extraction.compatibilityWarning || "Not repository-compatible";
 
-  const previewLines = extraction.sourceCode.split("\n").slice(0, 12).join("\n");
+  const previewLines = extraction.sourceCode.split("\n").slice(0, 10).join("\n");
   extCodePreview.textContent =
-    extraction.lineCount > 12 ? `${previewLines}\n... (${extraction.lineCount - 12} more lines)` : previewLines;
+    extraction.lineCount > 10 ? `${previewLines}\n... (${extraction.lineCount - 10} more lines)` : previewLines;
 
   extractionCard.classList.remove("hidden");
+}
+
+function renderJob(job) {
+  currentJob = job;
+  repoInitCard.classList.add("hidden");
+  overwriteCard.classList.add("hidden");
+  explanationCard.classList.add("hidden");
+  syncSuccessCard.classList.add("hidden");
+
+  if (!job) {
+    syncStageEl.textContent = "Idle";
+    syncStageEl.className = "badge badge-muted";
+    return;
+  }
+
+  syncStageEl.textContent = job.status.replace(/_/g, " ");
+  syncStageEl.className =
+    job.status === "completed"
+      ? "badge badge-success"
+      : job.status === "failed"
+        ? "badge badge-error"
+        : "badge badge-warning";
+
+  if (job.extraction) {
+    renderExtraction(job.extraction);
+  }
+
+  if (job.status === "awaiting_repo_init_approval") {
+    repoInitCard.classList.remove("hidden");
+  } else if (job.status === "awaiting_overwrite") {
+    overwriteSummary.textContent = `Problem #${job.problemNumber} (${job.language}) already exists at ${job.paths.solutionPath}. Existing content differs from your extracted code. Overwrite?`;
+    overwriteCard.classList.remove("hidden");
+  } else if (
+    job.status === "awaiting_manual_explanation" ||
+    job.status === "awaiting_explanation_review"
+  ) {
+    expHeading.textContent =
+      job.status === "awaiting_explanation_review"
+        ? "Review AI Explanation"
+        : "Manual Explanation";
+    expApproach.value = job.explanation?.approach || "";
+    expTime.value = job.explanation?.timeComplexity || "";
+    expSpace.value = job.explanation?.spaceComplexity || "";
+    expNotes.value = job.explanation?.notes || "";
+    retryAiBtn.classList.toggle("hidden", !job.aiError);
+    if (job.aiError) {
+      showError(`AI fallback to manual: ${job.aiError.message}`);
+    }
+    explanationCard.classList.remove("hidden");
+  } else if (job.status === "completed" && job.result) {
+    syncCommitSha.textContent = (job.result.commitSha || "").slice(0, 7) || "OK";
+    syncSuccessMsg.textContent = job.result.skippedNoop
+      ? job.result.message
+      : `Committed ${job.paths.solutionPath} and updated repository state.`;
+    syncSolutionLink.href = job.result.solutionUrl || "#";
+    syncCommitLink.href = job.result.commitUrl || job.result.solutionUrl || "#";
+    syncSuccessCard.classList.remove("hidden");
+  } else if (job.status === "failed" && job.error) {
+    showError(job.error.message || "Synchronization failed.");
+  }
 }
 
 async function init() {
@@ -68,7 +148,7 @@ async function init() {
   ]);
 
   if (statusResp?.success && statusResp.status) {
-    const { auth, preferences, extractionCache } = statusResp.status;
+    const { auth, preferences, extractionCache, syncJob } = statusResp.status;
 
     if (auth.isConnected && auth.user) {
       githubStatusEl.textContent = `@${auth.user.login}`;
@@ -78,19 +158,15 @@ async function init() {
       githubStatusEl.className = "badge badge-warning";
     }
 
-    if (auth.selectedRepo) {
-      repoStatusEl.textContent = `${auth.selectedRepo.fullName} (${auth.selectedRepo.selectedBranch})`;
-    } else {
-      repoStatusEl.textContent = "Not selected";
-    }
+    repoStatusEl.textContent = auth.selectedRepo
+      ? `${auth.selectedRepo.fullName} (${auth.selectedRepo.selectedBranch})`
+      : "Not selected";
 
-    if (preferences.codeSource === "editor") {
-      codeSourceSelect.value = "editor";
-    } else {
-      codeSourceSelect.value = "accepted_submission";
-    }
+    codeSourceSelect.value = preferences.codeSource === "editor" ? "editor" : "accepted_submission";
 
-    if (extractionCache?.extraction) {
+    if (syncJob) {
+      renderJob(syncJob);
+    } else if (extractionCache?.extraction) {
       renderExtraction(extractionCache.extraction);
     }
   }
@@ -102,47 +178,161 @@ async function init() {
     if (parsed.valid) {
       problemDetectionEl.textContent = parsed.slug;
       extractBtn.disabled = false;
+      syncBtn.disabled = false;
     } else {
       problemDetectionEl.textContent = "Not a LeetCode problem";
       extractBtn.disabled = true;
+      syncBtn.disabled = true;
     }
   } else {
     problemDetectionEl.textContent = "No active tab";
     extractBtn.disabled = true;
+    syncBtn.disabled = true;
   }
 }
+
+syncBtn.addEventListener("click", async () => {
+  clearError();
+  syncBtn.disabled = true;
+  syncBtn.textContent = "Syncing...";
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: MESSAGE_TYPES.START_SYNC,
+      payload: { tabId: activeTabId, codeSource: codeSourceSelect.value },
+    });
+    if (resp?.job) {
+      renderJob(resp.job);
+    } else if (!resp?.success) {
+      showError(resp?.message || "Synchronization failed.");
+    }
+  } catch (err) {
+    showError(`Unexpected error: ${err.message}`);
+  } finally {
+    syncBtn.disabled = false;
+    syncBtn.textContent = "Sync to GitHub";
+  }
+});
 
 extractBtn.addEventListener("click", async () => {
   clearError();
   extractBtn.disabled = true;
   extractBtn.textContent = "Extracting...";
-
   try {
     const resp = await chrome.runtime.sendMessage({
       type: MESSAGE_TYPES.EXTRACT_ACTIVE_PROBLEM,
-      payload: {
-        tabId: activeTabId,
-        codeSource: codeSourceSelect.value,
-      },
+      payload: { tabId: activeTabId, codeSource: codeSourceSelect.value },
     });
-
     if (!resp?.success) {
       showError(resp?.message || "Extraction failed.");
-      if (resp?.metadata) {
-        extTitle.textContent = `${resp.metadata.problemNumber}. ${resp.metadata.problemTitle}`;
-        extDifficulty.textContent = resp.metadata.difficulty;
-        extDifficulty.className = difficultyBadgeClass(resp.metadata.difficulty);
-      }
       return;
     }
-
     renderExtraction(resp.extraction);
   } catch (err) {
     showError(`Unexpected error: ${err.message}`);
   } finally {
     extractBtn.disabled = false;
-    extractBtn.textContent = "Test Extraction";
+    extractBtn.textContent = "Extract Only";
   }
+});
+
+document.getElementById("btn-approve-init").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_REPO_INIT,
+    payload: { jobId: currentJob.jobId, approved: true },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-cancel-init").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_REPO_INIT,
+    payload: { jobId: currentJob.jobId, approved: false },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-approve-overwrite").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_OVERWRITE,
+    payload: { jobId: currentJob.jobId, approved: true },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-cancel-overwrite").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CONFIRM_OVERWRITE,
+    payload: { jobId: currentJob.jobId, approved: false },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+[expApproach, expTime, expSpace, expNotes].forEach((el) => {
+  el.addEventListener("input", () => {
+    if (!currentJob) return;
+    chrome.runtime.sendMessage({
+      type: MESSAGE_TYPES.SAVE_EXPLANATION_DRAFT,
+      payload: {
+        draftKey: `${currentJob.problemNumber}:${currentJob.language}`,
+        draft: {
+          approach: expApproach.value,
+          timeComplexity: expTime.value,
+          spaceComplexity: expSpace.value,
+          notes: expNotes.value,
+        },
+      },
+    });
+  });
+});
+
+document.getElementById("btn-submit-exp").addEventListener("click", async () => {
+  if (!currentJob) return;
+  clearError();
+  if (!expApproach.value.trim()) {
+    showError("Approach explanation is required.");
+    return;
+  }
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.SUBMIT_EXPLANATION,
+    payload: {
+      jobId: currentJob.jobId,
+      explanation: {
+        approach: expApproach.value,
+        timeComplexity: expTime.value,
+        spaceComplexity: expSpace.value,
+        notes: expNotes.value,
+      },
+    },
+  });
+  if (resp?.job) renderJob(resp.job);
+  else if (!resp?.success) showError(resp?.message || "Commit failed.");
+});
+
+retryAiBtn.addEventListener("click", async () => {
+  if (!currentJob) return;
+  clearError();
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.RETRY_AI_EXPLANATION,
+    payload: { jobId: currentJob.jobId },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-cancel-sync").addEventListener("click", async () => {
+  if (!currentJob) return;
+  const resp = await chrome.runtime.sendMessage({
+    type: MESSAGE_TYPES.CANCEL_SYNC_JOB,
+    payload: { jobId: currentJob.jobId },
+  });
+  if (resp?.job) renderJob(resp.job);
+});
+
+document.getElementById("btn-open-editor").addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: MESSAGE_TYPES.OPEN_EDITOR });
 });
 
 document.getElementById("btn-options").addEventListener("click", () => {

@@ -234,6 +234,16 @@ aiProvider.addEventListener("change", () => {
 });
 
 document.getElementById("btn-save-ai").addEventListener("click", async () => {
+  const selectedProvider = listAiProviders().find((p) => p.id === aiProvider.value);
+  if (aiEnabled.checked && selectedProvider && chrome.permissions?.request) {
+    const granted = await chrome.permissions.request({
+      origins: [selectedProvider.originPermission],
+    });
+    if (!granted) {
+      showBanner(`Permission for ${selectedProvider.displayName} API was declined.`, true);
+      return;
+    }
+  }
   await chrome.runtime.sendMessage({
     type: MESSAGE_TYPES.SAVE_PREFERENCES,
     payload: {

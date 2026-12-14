@@ -15,6 +15,8 @@ export const STORAGE_KEYS = Object.freeze({
   AI_CREDENTIALS: "leetsync_ai_credentials",
   EXTRACTION_CACHE: "leetsync_extraction_cache",
   ONBOARDING: "leetsync_onboarding",
+  SYNC_JOB: "leetsync_sync_job",
+  EXPLANATION_DRAFTS: "leetsync_explanation_drafts",
 });
 
 export const DEFAULT_PREFERENCES = Object.freeze({
@@ -187,15 +189,59 @@ export class StorageManager {
     return next;
   }
 
+  // ── Sync Job & Explanation Drafts (MV3 Suspension Recovery) ─────────────────
+
+  async getSyncJob() {
+    const result = await this._area().get(STORAGE_KEYS.SYNC_JOB);
+    return result ? result[STORAGE_KEYS.SYNC_JOB] || null : null;
+  }
+
+  async saveSyncJob(job) {
+    await this._setKey(STORAGE_KEYS.SYNC_JOB, job);
+    return job;
+  }
+
+  async clearSyncJob() {
+    await this._area().remove(STORAGE_KEYS.SYNC_JOB);
+  }
+
+  async getExplanationDraft(draftKey) {
+    const result = await this._area().get(STORAGE_KEYS.EXPLANATION_DRAFTS);
+    const map = result ? result[STORAGE_KEYS.EXPLANATION_DRAFTS] || {} : {};
+    return map[draftKey] || null;
+  }
+
+  async saveExplanationDraft(draftKey, draft) {
+    const result = await this._area().get(STORAGE_KEYS.EXPLANATION_DRAFTS);
+    const map = result ? { ...(result[STORAGE_KEYS.EXPLANATION_DRAFTS] || {}) } : {};
+    map[draftKey] = {
+      approach: String(draft?.approach || ""),
+      timeComplexity: String(draft?.timeComplexity || ""),
+      spaceComplexity: String(draft?.spaceComplexity || ""),
+      notes: String(draft?.notes || ""),
+      updatedAt: new Date().toISOString(),
+    };
+    await this._setKey(STORAGE_KEYS.EXPLANATION_DRAFTS, map);
+    return map[draftKey];
+  }
+
+  async clearExplanationDraft(draftKey) {
+    const result = await this._area().get(STORAGE_KEYS.EXPLANATION_DRAFTS);
+    const map = result ? { ...(result[STORAGE_KEYS.EXPLANATION_DRAFTS] || {}) } : {};
+    delete map[draftKey];
+    await this._setKey(STORAGE_KEYS.EXPLANATION_DRAFTS, map);
+  }
+
   // ── Redacted Status Snapshot (safe for UI rendering) ────────────────────────
 
   async getRedactedStatus() {
-    const [prefs, auth, aiCreds, onboarding, extractionCache] = await Promise.all([
+    const [prefs, auth, aiCreds, onboarding, extractionCache, syncJob] = await Promise.all([
       this.getPreferences(),
       this.getAuth(),
       this.getAiCredentials(),
       this.getOnboarding(),
       this.getExtractionCache(),
+      this.getSyncJob(),
     ]);
 
     return {
@@ -224,6 +270,7 @@ export class StorageManager {
       },
       onboarding,
       extractionCache,
+      syncJob,
     };
   }
 }

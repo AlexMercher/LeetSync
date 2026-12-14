@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeetSync Explanation Editor</title>
+  <link rel="stylesheet" href="editor.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="LeetSync" class="logo" />
+        <div>
+          <h1 id="ed-title">Solution Explanation Editor</h1>
+          <p id="ed-meta" class="subtitle">Loading active synchronization job...</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span id="ed-difficulty" class="badge badge-muted">—</span>
+        <span id="ed-language" class="badge badge-muted">—</span>
+        <span id="ed-verification" class="badge badge-muted">—</span>
+      </div>
+    </header>
+
+    <div id="ed-banner" class="banner hidden"></div>
+
+    <div class="split">
+      <section class="card">
+        <h2>Explanation</h2>
+        <label class="field">
+          <span>Approach &amp; Why It Works (Required)</span>
+          <textarea id="ed-approach" rows="7" placeholder="Describe your algorithm, key invariants, and why it works..."></textarea>
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>Time Complexity</span>
+            <input id="ed-time" type="text" placeholder="e.g. O(n)" />
+          </label>
+          <label class="field">
+            <span>Space Complexity</span>
+            <input id="ed-space" type="text" placeholder="e.g. O(n)" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Optional Notes &amp; Edge Cases</span>
+          <textarea id="ed-notes" rows="4" placeholder="Edge cases, pitfalls, or alternative approaches..."></textarea>
+        </label>
+        <div class="actions">
+          <button id="btn-save-sync" class="btn btn-primary" type="button">Save &amp; Sync to GitHub</button>
+          <button id="btn-retry-ai" class="btn btn-secondary hidden" type="button">Retry AI</button>
+          <button id="btn-cancel-job" class="btn btn-danger" type="button">Cancel Sync</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>README Markdown Preview</h2>
+        <pre id="ed-preview" class="preview"></pre>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

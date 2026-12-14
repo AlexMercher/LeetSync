@@ -446,5 +446,8 @@ This document provides a comprehensive overview of every file in the LeetSync wo
 - `chrome-extension/popup/`, `options/`, `onboarding/`: Vanilla HTML/CSS/ES module UI pages.
 - `chrome-extension/utils/url-parser.js` & `utils/messaging.js`: Strict LeetCode URL parser and runtime sender/origin validator.
 - `chrome-extension/COMPATIBILITY.md` & `README.md`: Desktop contract specification and extension documentation.
-- `chrome-extension/tests/*.test.mjs`: Node.js test suite covering manifest, storage, languages, URL parsing, metadata, submissions, editor bridge, auth, repositories, and messaging.
+- `chrome-extension/core/solution-manager.js`, `state-manager.js`, `readme-manager.js`, `repo-readme-manager.js`: Phase 19 desktop-compatible solution paths, `.leetsync-state.json` Case A/B/C transitions, multi-language problem README preservation, and root `README.md` generation.
+- `chrome-extension/core/sync-manager.js`: Phase 19 persistable synchronization state machine, duplicate overwrite approval, and optimistic concurrency retries.
+- `chrome-extension/editor/`: Dedicated full-page manual/AI explanation editor with Markdown preview and draft persistence.
+- `chrome-extension/tests/*.test.mjs`: Node.js test suite covering Phase 18 & Phase 19 (manifest, storage, languages, URL parsing, metadata, submissions, editor bridge, auth, repositories, messaging, compatibility parity, AI adapters, and atomic GitHub sync).
 

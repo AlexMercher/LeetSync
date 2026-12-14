@@ -4,8 +4,28 @@
  */
 
 import { IDENTITY_FILE_NAME, STATE_FILE_NAME } from "./contracts.js";
+import { parseState } from "./state-manager.js";
 
 const GITHUB_API_BASE = "https://api.github.com";
+
+export function encodeUtf8Base64(text) {
+  const bytes = new TextEncoder().encode(String(text ?? ""));
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export function decodeUtf8Base64(b64) {
+  const clean = String(b64 || "").replace(/\s+/g, "");
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
 
 export class RepositoryManager {
   /**
@@ -270,5 +290,379 @@ export class RepositoryManager {
 
     await this.storage.saveAuth({ selectedRepo: selected });
     return { success: true, selectedRepo: selected };
+  }
+
+  /**
+   * Reads a file's UTF-8 content at a specific commit/ref, or returns null if 404.
+   */
+  async readFileAtRef(token, owner, repoName, filePath, ref) {
+    const encodedPath = filePath
+      .split("/")
+      .map((s) => encodeURIComponent(s))
+      .join("/");
+    const url = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`;
+    const resp = await this._fetch(url, { headers: this._headers(token) });
+    if (resp.status === 404) {
+      return { exists: false, content: null, sha: null };
+    }
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} reading ${filePath}`);
+    }
+    const data = await resp.json();
+    const content = data.encoding === "base64" ? decodeUtf8Base64(data.content) : String(data.content || "");
+    return { exists: true, content, sha: data.sha || null };
+  }
+
+  /**
+   * Inspects target repository at a consistent commit revision (headSha).
+   * Classifies repository as:
+   *   - "empty_repo"
+   *   - "compatible_leetsync"
+   *   - "non_empty_uninitialized"
+   *   - "invalid_state"
+   */
+  async inspectRepositoryAtRevision({ owner, name, branch, solutionPath, readmePath }) {
+    let token;
+    try {
+      token = await this._requireToken();
+    } catch {
+      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
+    }
+
+    const encOwner = encodeURIComponent(owner);
+    const encRepo = encodeURIComponent(name);
+    const encBranch = encodeURIComponent(branch);
+
+    try {
+      const refResp = await this._fetch(
+        `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/ref/heads/${encBranch}`,
+        { headers: this._headers(token) }
+      );
+
+      if (refResp.status === 401) {
+        return { success: false, errorCode: "REVOKED_OR_EXPIRED", message: "GitHub authorization expired or revoked." };
+      }
+
+      if (refResp.status === 404 || refResp.status === 409) {
+        return {
+          success: true,
+          repoStatus: "empty_repo",
+          headSha: null,
+          baseTreeSha: null,
+          hasIdentityFile: false,
+          hasStateFile: false,
+          hasRootReadme: false,
+          state: null,
+          existingRootReadme: "",
+          existingSolution: { exists: false, content: null, sha: null },
+          existingProblemReadme: { exists: false, content: null, sha: null },
+        };
+      }
+
+      if (!refResp.ok) {
+        return {
+          success: false,
+          errorCode: "REF_READ_FAILED",
+          message: `Failed to read branch '${branch}' (HTTP ${refResp.status}).`,
+        };
+      }
+
+      const refData = await refResp.json();
+      const headSha = refData?.object?.sha;
+      if (!headSha) {
+        return { success: false, errorCode: "REF_INVALID", message: "Branch reference missing commit SHA." };
+      }
+
+      const commitResp = await this._fetch(
+        `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/commits/${headSha}`,
+        { headers: this._headers(token) }
+      );
+      if (!commitResp.ok) {
+        return { success: false, errorCode: "COMMIT_READ_FAILED", message: `Failed to read HEAD commit (HTTP ${commitResp.status}).` };
+      }
+      const commitData = await commitResp.json();
+      const baseTreeSha = commitData?.tree?.sha;
+
+      const [identityFile, stateFile, rootReadmeFile, existingSolution, existingProblemReadme] =
+        await Promise.all([
+          this.readFileAtRef(token, owner, name, IDENTITY_FILE_NAME, headSha),
+          this.readFileAtRef(token, owner, name, STATE_FILE_NAME, headSha),
+          this.readFileAtRef(token, owner, name, "README.md", headSha),
+          solutionPath ? this.readFileAtRef(token, owner, name, solutionPath, headSha) : { exists: false, content: null, sha: null },
+          readmePath ? this.readFileAtRef(token, owner, name, readmePath, headSha) : { exists: false, content: null, sha: null },
+        ]);
+
+      if (!identityFile.exists && !stateFile.exists) {
+        return {
+          success: true,
+          repoStatus: "non_empty_uninitialized",
+          headSha,
+          baseTreeSha,
+          hasIdentityFile: false,
+          hasStateFile: false,
+          hasRootReadme: rootReadmeFile.exists,
+          state: null,
+          existingRootReadme: rootReadmeFile.content || "",
+          existingSolution,
+          existingProblemReadme,
+        };
+      }
+
+      if (!stateFile.exists) {
+        return {
+          success: false,
+          repoStatus: "invalid_state",
+          errorCode: "STATE_FILE_MISSING",
+          message: `Repository has ${IDENTITY_FILE_NAME} but is missing ${STATE_FILE_NAME}. Refusing to overwrite repository state.`,
+        };
+      }
+
+      const parsedState = parseState(stateFile.content);
+      if (!parsedState.success) {
+        return {
+          success: false,
+          repoStatus: "invalid_state",
+          errorCode: parsedState.errorCode,
+          message: parsedState.message,
+        };
+      }
+
+      return {
+        success: true,
+        repoStatus: "compatible_leetsync",
+        headSha,
+        baseTreeSha,
+        hasIdentityFile: identityFile.exists,
+        hasStateFile: true,
+        hasRootReadme: rootReadmeFile.exists,
+        state: parsedState.state,
+        existingRootReadme: rootReadmeFile.content || "",
+        existingSolution,
+        existingProblemReadme,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: "NETWORK_ERROR",
+        message: `Error inspecting repository: ${err.message}`,
+      };
+    }
+  }
+
+  /**
+   * Initializes a genuinely empty GitHub repository by creating .leetsync.json
+   * via the Contents API so a branch ref exists for subsequent atomic Git Data API commits.
+   */
+  async bootstrapEmptyRepository({ owner, name, branch }) {
+    let token;
+    try {
+      token = await this._requireToken();
+    } catch {
+      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
+    }
+
+    const identityContent = '{\n  "version": 1,\n  "created_by": "LeetSync"\n}\n';
+    try {
+      const resp = await this._fetch(
+        `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${IDENTITY_FILE_NAME}`,
+        {
+          method: "PUT",
+          headers: {
+            ...this._headers(token),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: "Initialize LeetSync repository",
+            content: encodeUtf8Base64(identityContent),
+            branch,
+          }),
+        }
+      );
+
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        return {
+          success: false,
+          errorCode: "BOOTSTRAP_FAILED",
+          message: data.message || `Failed to initialize empty repository (HTTP ${resp.status}).`,
+        };
+      }
+
+      return {
+        success: true,
+        commitSha: data?.commit?.sha || "",
+        message: "Initialized empty repository with .leetsync.json.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: "NETWORK_ERROR",
+        message: `Network error bootstrapping repository: ${err.message}`,
+      };
+    }
+  }
+
+  /**
+   * Publishes multiple files in a single atomic commit using GitHub's Git Data API.
+   * Never uses force-push. Handles branch conflicts, protected branches, and
+   * ambiguous network failures after reference updates.
+   */
+  async publishAtomicCommit({ owner, name, branch, expectedHeadSha, baseTreeSha, files, commitMessage }) {
+    let token;
+    try {
+      token = await this._requireToken();
+    } catch {
+      return { success: false, errorCode: "UNAUTHENTICATED", message: "Sign in to GitHub first." };
+    }
+
+    const encOwner = encodeURIComponent(owner);
+    const encRepo = encodeURIComponent(name);
+    const encBranch = encodeURIComponent(branch);
+
+    try {
+      // 1. Create blobs
+      const treeEntries = [];
+      for (const file of files) {
+        const blobResp = await this._fetch(`${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/blobs`, {
+          method: "POST",
+          headers: { ...this._headers(token), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: encodeUtf8Base64(file.content),
+            encoding: "base64",
+          }),
+        });
+        const blobData = await blobResp.json().catch(() => ({}));
+        if (!blobResp.ok || !blobData.sha) {
+          return {
+            success: false,
+            errorCode: "BLOB_CREATE_FAILED",
+            message: blobData.message || `Failed to create Git blob for ${file.path}.`,
+          };
+        }
+        treeEntries.push({
+          path: file.path,
+          mode: "100644",
+          type: "blob",
+          sha: blobData.sha,
+        });
+      }
+
+      // 2. Create tree based on existing tree
+      const treeResp = await this._fetch(`${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/trees`, {
+        method: "POST",
+        headers: { ...this._headers(token), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          base_tree: baseTreeSha,
+          tree: treeEntries,
+        }),
+      });
+      const treeData = await treeResp.json().catch(() => ({}));
+      if (!treeResp.ok || !treeData.sha) {
+        return {
+          success: false,
+          errorCode: "TREE_CREATE_FAILED",
+          message: treeData.message || "Failed to create Git tree.",
+        };
+      }
+
+      // 3. Create commit
+      const commitResp = await this._fetch(`${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/commits`, {
+        method: "POST",
+        headers: { ...this._headers(token), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: commitMessage,
+          tree: treeData.sha,
+          parents: [expectedHeadSha],
+        }),
+      });
+      const commitData = await commitResp.json().catch(() => ({}));
+      if (!commitResp.ok || !commitData.sha) {
+        return {
+          success: false,
+          errorCode: "COMMIT_CREATE_FAILED",
+          message: commitData.message || "Failed to create Git commit.",
+        };
+      }
+
+      const newCommitSha = commitData.sha;
+
+      // 4. Update branch ref without force
+      try {
+        const patchResp = await this._fetch(
+          `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/refs/heads/${encBranch}`,
+          {
+            method: "PATCH",
+            headers: { ...this._headers(token), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sha: newCommitSha,
+              force: false,
+            }),
+          }
+        );
+        const patchData = await patchResp.json().catch(() => ({}));
+
+        if (!patchResp.ok) {
+          const msg = String(patchData.message || "");
+          if (patchResp.status === 403 || /protected/i.test(msg)) {
+            return {
+              success: false,
+              errorCode: "PROTECTED_BRANCH",
+              message: `Branch '${branch}' is protected or write access was denied: ${msg}`,
+            };
+          }
+          if (patchResp.status === 409 || patchResp.status === 422 || /fast[- ]forward|reference/i.test(msg)) {
+            return {
+              success: false,
+              errorCode: "BRANCH_CONFLICT",
+              message: `Branch '${branch}' was updated concurrently: ${msg}`,
+            };
+          }
+          return {
+            success: false,
+            errorCode: "REF_UPDATE_FAILED",
+            message: msg || `Failed to update branch '${branch}' (HTTP ${patchResp.status}).`,
+          };
+        }
+
+        return {
+          success: true,
+          commitSha: newCommitSha,
+          commitUrl: `https://github.com/${owner}/${name}/commit/${newCommitSha}`,
+        };
+      } catch (refErr) {
+        // Ambiguous network error during PATCH ref: verify whether commit actually landed!
+        try {
+          const verifyResp = await this._fetch(
+            `${GITHUB_API_BASE}/repos/${encOwner}/${encRepo}/git/ref/heads/${encBranch}`,
+            { headers: this._headers(token) }
+          );
+          if (verifyResp.ok) {
+            const verifyData = await verifyResp.json();
+            if (verifyData?.object?.sha === newCommitSha) {
+              return {
+                success: true,
+                commitSha: newCommitSha,
+                commitUrl: `https://github.com/${owner}/${name}/commit/${newCommitSha}`,
+                recoveredFromAmbiguousUpdate: true,
+              };
+            }
+          }
+        } catch {
+          // Verification itself failed; report ambiguous state without blind retry.
+        }
+        return {
+          success: false,
+          errorCode: "AMBIGUOUS_COMMIT_RESULT",
+          commitSha: newCommitSha,
+          message: `Network interrupted while updating branch '${branch}' (${refErr.message}). Check repository before retrying.`,
+        };
+      }
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: "NETWORK_ERROR",
+        message: `Network error during GitHub synchronization: ${err.message}`,
+      };
+    }
   }
 }

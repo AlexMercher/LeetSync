@@ -11,9 +11,9 @@ LeetSync is a Python desktop application that automatically syncs LeetCode solut
 - `ui/`: Reusable UI components
 - `views/`: Main windows and screens
 
-## Chrome Extension (Phase 18)
+## Chrome Extension (Phases 18–19)
 
-LeetSync also includes a standalone, zero-build Manifest V3 Chrome extension in [`chrome-extension/`](chrome-extension/README.md). To install it, open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select `chrome-extension/`. See [`chrome-extension/README.md`](chrome-extension/README.md) for GitHub OAuth Device Flow setup and usage.
+LeetSync also includes a standalone, zero-build Manifest V3 Chrome extension in [`chrome-extension/`](chrome-extension/README.md) with LeetCode extraction, GitHub OAuth Device Flow, manual/BYOK AI explanations, and atomic desktop-compatible GitHub synchronization. To install it, open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select `chrome-extension/`. See [`chrome-extension/README.md`](chrome-extension/README.md) for setup and usage.
 
 ## Setup Instructions
 

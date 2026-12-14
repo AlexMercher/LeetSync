@@ -423,5 +423,5 @@ User submits `solution.py` for Problem #1.
 - **Runtime Independence**: `chrome-extension/` runs as a standalone Manifest V3 extension with zero build step and zero runtime dependency on Python/Qt.
 - **No Auto-Sync**: Extraction and synchronization are never triggered automatically on LeetCode submission; extraction runs only on explicit user action from the extension popup.
 - **Strict Code Source Separation**: Mode A (`accepted_submission`) verifies problem slug, `Accepted` status, language, and non-empty code, and never silently substitutes Mode B (`editor`) code on failure.
-- **Phase 18 Boundary**: Repository pushing, `.leetsync-state.json` mutation, and AI explanation generation are intentionally deferred to Phase 19.
+- **Phase 19 Atomic Sync & Compatibility**: `SyncManager` publishes solution, problem `README.md`, `.leetsync-state.json`, and root `README.md` in a single atomic Git Data API commit without force-push, enforcing the 5 desktop-compatible languages (`cpp`, `python`, `java`, `javascript`, `csharp`), explicit duplicate overwrite approval, and optimistic concurrency retries.
 
