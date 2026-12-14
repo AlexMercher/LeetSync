@@ -426,3 +426,25 @@ This document provides a comprehensive overview of every file in the LeetSync wo
   - `_make_db(tmp_dir: Path) -> DatabaseManager`: Builds a test DatabaseManager backed by a temporary workspace.
   - `_make_sync_record(...) -> SyncRecord`: Factory for test SyncRecord instances.
   - 25 test functions covering all Phase 13 requirements.
+
+---
+
+## Chrome Extension Subsystem (`chrome-extension/`) *(Phase 18 — NEW)*
+
+- `chrome-extension/manifest.json`: Manifest V3 configuration (minimal permissions, strict LeetCode/GitHub host permissions, optional AI host permissions, CSP `script-src 'self'`).
+- `chrome-extension/background.js`: MV3 service worker routing validated runtime messages and orchestrating extraction, auth, and repo selection.
+- `chrome-extension/storage/storage-manager.js`: Centralized `chrome.storage.local` manager separating preferences, auth, BYOK AI credentials, extraction cache, and onboarding state.
+- `chrome-extension/core/contracts.js`: Desktop-compatible constants and path/commit helpers (`0001-two-sum/solution.py`, `LeetCode 1: Two Sum`).
+- `chrome-extension/core/language-normalizer.js`: Normalizes LeetCode languages into canonical keys and flags desktop-supported vs extended languages.
+- `chrome-extension/core/auth-manager.js`: GitHub OAuth 2.0 Device Flow sign-in, token validation, revocation handling, and sign-out.
+- `chrome-extension/core/repository-manager.js`: Paginated GitHub repo listing, repo creation, branch detection, and `.leetsync.json` / `.leetsync-state.json` detection.
+- `chrome-extension/core/metadata-manager.js`: LeetCode GraphQL metadata fetching, HTML-to-text section parsing, and paid-only handling.
+- `chrome-extension/content/extractor.js`: Isolated-world content script on LeetCode problem pages providing DOM hints and page state.
+- `chrome-extension/content/editor-bridge.js`: `MAIN`-world editor bridge reading full Monaco/CodeMirror buffers without DOM line scraping.
+- `chrome-extension/content/submission.js`: Mode A accepted submission retrieval and verification (no silent fallback to editor code).
+- `chrome-extension/ai/provider.js` & `ai/providers/*`: Extensible BYOK AI provider registry (disabled by default; configuration only in Phase 18).
+- `chrome-extension/popup/`, `options/`, `onboarding/`: Vanilla HTML/CSS/ES module UI pages.
+- `chrome-extension/utils/url-parser.js` & `utils/messaging.js`: Strict LeetCode URL parser and runtime sender/origin validator.
+- `chrome-extension/COMPATIBILITY.md` & `README.md`: Desktop contract specification and extension documentation.
+- `chrome-extension/tests/*.test.mjs`: Node.js test suite covering manifest, storage, languages, URL parsing, metadata, submissions, editor bridge, auth, repositories, and messaging.
+

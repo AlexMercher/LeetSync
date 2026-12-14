@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { StorageManager } from "../storage/storage-manager.js";
+import { RepositoryManager } from "../core/repository-manager.js";
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    async get(k) { return map.has(k) ? { [k]: structuredClone(map.get(k)) } : {}; },
+    async set(obj) { for (const [k, v] of Object.entries(obj)) map.set(k, structuredClone(v)); },
+    async remove(k) { map.delete(k); },
+  };
+}
+
+test("RepositoryManager lists paginated repos, detects LeetSync markers, and persists selection", async () => {
+  const storage = new StorageManager(createMemoryStorage());
+  await storage.saveAuth({ accessToken: "gho_valid" });
+
+  const mockFetch = async (url) => {
+    if (url.includes("/user/repos") && url.includes("&page=1")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => '<https://api.github.com/user/repos?page=2>; rel="next"' },
+        json: async () => [{ id: 1, full_name: "octocat/repo-1", owner: { login: "octocat" }, name: "repo-1", private: true, default_branch: "main" }],
+      };
+    }
+    if (url.includes("/user/repos") && url.includes("&page=2")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "" },
+        json: async () => [{ id: 2, full_name: "octocat/leetsync", owner: { login: "octocat" }, name: "leetsync", private: false, default_branch: "main" }],
+      };
+    }
+    if (url.endsWith("/repos/octocat/leetsync")) {
+      return { ok: true, status: 200, json: async () => ({ default_branch: "main" }) };
+    }
+    if (url.includes("contents/.leetsync.json")) {
+      return { ok: true, status: 200 };
+    }
+    if (url.includes("contents/.leetsync-state.json")) {
+      return { ok: false, status: 404 };
+    }
+    return { ok: false, status: 404 };
+  };
+
+  const repoMgr = new RepositoryManager(storage, mockFetch);
+  const listRes = await repoMgr.listRepositories({ perPage: 1, fetchAll: true });
+  assert.equal(listRes.success, true);
+  assert.equal(listRes.repos.length, 2);
+
+  const detectRes = await repoMgr.detectLeetSyncRepository("octocat", "leetsync");
+  assert.equal(detectRes.success, true);
+  assert.equal(detectRes.isLeetSyncRepo, true);
+
+  const selRes = await repoMgr.selectRepository({
+    owner: "octocat",
+    name: "leetsync",
+    defaultBranch: "main",
+    isLeetSyncRepo: true,
+  });
+  assert.equal(selRes.success, true);
+  assert.equal((await storage.getAuth()).selectedRepo.fullName, "octocat/leetsync");
+});

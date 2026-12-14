@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Welcome to LeetSync</title>
+  <link rel="stylesheet" href="onboarding.css" />
+</head>
+<body>
+  <main class="wizard">
+    <header class="wizard-header">
+      <img src="../icons/icon48.png" alt="LeetSync" class="logo" />
+      <div>
+        <h1>Welcome to LeetSync</h1>
+        <p class="subtitle">Set up your GitHub connection, repository, and extraction preferences.</p>
+      </div>
+    </header>
+
+    <ol class="stepper" id="stepper">
+      <li class="step active" data-step="1">1. GitHub</li>
+      <li class="step" data-step="2">2. Repository</li>
+      <li class="step" data-step="3">3. Code Source</li>
+      <li class="step" data-step="4">4. Optional AI</li>
+      <li class="step" data-step="5">5. Finish</li>
+    </ol>
+
+    <div id="ob-banner" class="banner hidden"></div>
+
+    <!-- Step 1: Connect GitHub -->
+    <section class="card step-panel" data-panel="1">
+      <h2>Step 1: Connect Your GitHub Account</h2>
+      <p class="hint">LeetSync uses GitHub OAuth Device Flow (no client secret embedded).</p>
+      <div id="ob-gh-connected" class="hidden">
+        <p>Connected as <strong id="ob-gh-user"></strong>.</p>
+      </div>
+      <div id="ob-gh-form">
+        <p id="ob-oauth-mode" class="hint">Checking OAuth configuration...</p>
+        <label class="field">
+          <span>Development Override: Custom GitHub OAuth Client ID (Optional if Production ID is set)</span>
+          <input id="ob-client-id" type="text" placeholder="Leave blank for Production, or enter Ov23li..." autocomplete="off" />
+        </label>
+        <button id="ob-start-flow" class="btn btn-primary" type="button">Start GitHub Sign-In</button>
+        <div id="ob-device-box" class="device-box hidden">
+          <p>Visit <a id="ob-device-uri" href="https://github.com/login/device" target="_blank" rel="noreferrer">https://github.com/login/device</a> and enter:</p>
+          <div class="device-code" id="ob-device-code">----</div>
+          <button id="ob-poll-flow" class="btn btn-primary" type="button">I Authorized — Verify</button>
+        </div>
+      </div>
+      <div class="nav-row">
+        <span></span>
+        <button class="btn btn-secondary next-btn" type="button" data-next="2">Continue</button>
+      </div>
+    </section>
+
+    <!-- Step 2: Select or Create Repository -->
+    <section class="card step-panel hidden" data-panel="2">
+      <h2>Step 2: Select or Create Repository</h2>
+      <p class="hint">Choose an existing LeetSync repository or create a new one.</p>
+      <button id="ob-load-repos" class="btn btn-secondary" type="button">Load My GitHub Repositories</button>
+      <div class="field-inline">
+        <select id="ob-repo-select"></select>
+        <button id="ob-select-repo" class="btn btn-primary" type="button">Use Selected</button>
+      </div>
+      <div class="field-inline">
+        <input id="ob-new-repo-name" type="text" placeholder="leetcode-solutions" />
+        <label class="checkbox-label"><input id="ob-new-repo-private" type="checkbox" checked /> Private</label>
+        <button id="ob-create-repo" class="btn btn-secondary" type="button">Create Repository</button>
+      </div>
+      <p id="ob-repo-chosen" class="hint">No repository selected yet.</p>
+      <div class="nav-row">
+        <button class="btn btn-secondary prev-btn" type="button" data-prev="1">Back</button>
+        <button class="btn btn-secondary next-btn" type="button" data-next="3">Continue</button>
+      </div>
+    </section>
+
+    <!-- Step 3: Code Source -->
+    <section class="card step-panel hidden" data-panel="3">
+      <h2>Step 3: Default Code Source</h2>
+      <label class="field">
+        <span>How should LeetSync capture your code?</span>
+        <select id="ob-code-source">
+          <option value="accepted_submission">Latest Accepted Submission (Recommended)</option>
+          <option value="editor">Current Editor Code</option>
+          <option value="ask">Ask Every Time</option>
+        </select>
+      </label>
+      <div class="nav-row">
+        <button class="btn btn-secondary prev-btn" type="button" data-prev="2">Back</button>
+        <button id="ob-save-source" class="btn btn-primary" type="button">Save &amp; Continue</button>
+      </div>
+    </section>
+
+    <!-- Step 4: Optional AI -->
+    <section class="card step-panel hidden" data-panel="4">
+      <h2>Step 4: Optional AI Configuration (BYOK)</h2>
+      <p class="hint">AI is <strong>disabled by default</strong> and no API key is required. You can skip this step and configure it later in Settings.</p>
+      <label class="checkbox-label">
+        <input id="ob-ai-enabled" type="checkbox" />
+        Enable optional AI explanations (for Phase 19)
+      </label>
+      <div class="grid-2">
+        <label class="field">
+          <span>Provider</span>
+          <select id="ob-ai-provider">
+            <option value="">None</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <input id="ob-ai-model" type="text" placeholder="e.g. gpt-4o-mini" />
+        </label>
+      </div>
+      <label class="field">
+        <span>API Key (Optional)</span>
+        <input id="ob-ai-key" type="password" placeholder="Leave blank to skip" autocomplete="off" />
+      </label>
+      <div class="nav-row">
+        <button class="btn btn-secondary prev-btn" type="button" data-prev="3">Back</button>
+        <button id="ob-save-ai" class="btn btn-primary" type="button">Continue</button>
+      </div>
+    </section>
+
+    <!-- Step 5: Finish -->
+    <section class="card step-panel hidden" data-panel="5">
+      <h2>Step 5: You're Ready</h2>
+      <p>Your LeetSync Phase 18 setup is complete. Open any LeetCode problem and click the LeetSync toolbar icon to test extraction.</p>
+      <ul class="summary-list" id="ob-summary"></ul>
+      <div class="nav-row">
+        <button class="btn btn-secondary prev-btn" type="button" data-prev="4">Back</button>
+        <button id="ob-finish" class="btn btn-primary" type="button">Finish Onboarding</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="onboarding.js"></script>
+</body>
+</html>

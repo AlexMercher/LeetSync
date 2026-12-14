@@ -1,0 +1,95 @@
+/**
+ * @fileoverview Runtime message definitions and sender/payload validation.
+ * Enforces strict separation between untrusted content scripts and trusted
+ * extension pages/service worker.
+ */
+
+export const MESSAGE_TYPES = Object.freeze({
+  // Trusted extension page -> Background
+  GET_STATUS: "LEETSYNC_GET_STATUS",
+  START_GITHUB_DEVICE_FLOW: "LEETSYNC_START_GITHUB_DEVICE_FLOW",
+  POLL_GITHUB_DEVICE_FLOW: "LEETSYNC_POLL_GITHUB_DEVICE_FLOW",
+  CANCEL_GITHUB_DEVICE_FLOW: "LEETSYNC_CANCEL_GITHUB_DEVICE_FLOW",
+  VALIDATE_GITHUB_TOKEN: "LEETSYNC_VALIDATE_GITHUB_TOKEN",
+  SIGN_OUT_GITHUB: "LEETSYNC_SIGN_OUT_GITHUB",
+  LIST_GITHUB_REPOS: "LEETSYNC_LIST_GITHUB_REPOS",
+  CREATE_GITHUB_REPO: "LEETSYNC_CREATE_GITHUB_REPO",
+  SELECT_GITHUB_REPO: "LEETSYNC_SELECT_GITHUB_REPO",
+  CHECK_LEETSYNC_REPO: "LEETSYNC_CHECK_LEETSYNC_REPO",
+  EXTRACT_ACTIVE_PROBLEM: "LEETSYNC_EXTRACT_ACTIVE_PROBLEM",
+  SAVE_PREFERENCES: "LEETSYNC_SAVE_PREFERENCES",
+  SAVE_AI_CREDENTIALS: "LEETSYNC_SAVE_AI_CREDENTIALS",
+  CLEAR_AI_CREDENTIALS: "LEETSYNC_CLEAR_AI_CREDENTIALS",
+  COMPLETE_ONBOARDING: "LEETSYNC_COMPLETE_ONBOARDING",
+  OPEN_OPTIONS: "LEETSYNC_OPEN_OPTIONS",
+  OPEN_ONBOARDING: "LEETSYNC_OPEN_ONBOARDING",
+
+  // Background -> Content script
+  CONTENT_EXTRACT_PROBLEM: "LEETSYNC_CONTENT_EXTRACT_PROBLEM",
+  CONTENT_PING: "LEETSYNC_CONTENT_PING",
+});
+
+const CONTENT_ALLOWED_ORIGINS = new Set([
+  "https://leetcode.com",
+  "https://www.leetcode.com",
+]);
+
+const CONTENT_ALLOWED_TYPES = new Set([
+  // Content script currently only responds to background requests;
+  // reserve explicit whitelist for any future content-initiated events.
+]);
+
+/**
+ * Validates that a message came from this extension and checks whether the
+ * sender is a trusted extension context or a content script on an allowed origin.
+ *
+ * @param {unknown} message
+ * @param {chrome.runtime.MessageSender} sender
+ * @param {string} extensionId
+ * @returns {{ valid: boolean, trustedContext: boolean, reason?: string }}
+ */
+export function validateRuntimeMessage(message, sender, extensionId) {
+  if (!message || typeof message !== "object" || typeof message.type !== "string") {
+    return { valid: false, trustedContext: false, reason: "Malformed message envelope." };
+  }
+
+  if (!Object.values(MESSAGE_TYPES).includes(message.type)) {
+    return { valid: false, trustedContext: false, reason: `Unknown message type: ${message.type}` };
+  }
+
+  if (!sender || sender.id !== extensionId) {
+    return { valid: false, trustedContext: false, reason: "Untrusted sender extension ID." };
+  }
+
+  // Messages from a tab come from content scripts (untrusted page-adjacent context).
+  if (sender.tab) {
+    const tabUrl = sender.url || sender.tab.url || "";
+    let origin = "";
+    try {
+      origin = new URL(tabUrl).origin;
+    } catch {
+      origin = "";
+    }
+    if (!CONTENT_ALLOWED_ORIGINS.has(origin)) {
+      return { valid: false, trustedContext: false, reason: "Untrusted content script origin." };
+    }
+    if (!CONTENT_ALLOWED_TYPES.has(message.type)) {
+      return {
+        valid: false,
+        trustedContext: false,
+        reason: `Content scripts may not invoke privileged action: ${message.type}`,
+      };
+    }
+    return { valid: true, trustedContext: false };
+  }
+
+  // Extension page (popup, options, onboarding) within our own origin.
+  if (sender.url) {
+    const expectedPrefix = `chrome-extension://${extensionId}/`;
+    if (!sender.url.startsWith(expectedPrefix)) {
+      return { valid: false, trustedContext: false, reason: "Untrusted sender URL." };
+    }
+  }
+
+  return { valid: true, trustedContext: true };
+}

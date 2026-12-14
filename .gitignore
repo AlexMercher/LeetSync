@@ -25,11 +25,17 @@
 !models/**
 !tests/
 !tests/**
+!chrome-extension/
+!chrome-extension/**
 
 # ===========================================================================
 # 4. Explicitly Whitelist Allowed Source Files & Assets
 # ===========================================================================
 !*.py
+!*.js
+!*.mjs
+!*.html
+!*.css
 !*.qss
 !*.svg
 !*.md
@@ -110,6 +116,7 @@ credentials.json
 
 # Generated screenshots, media, reports, and temporary files
 *.png
+!chrome-extension/icons/*.png
 *.jpg
 *.jpeg
 *.gif

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeetSync Settings</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="LeetSync" class="logo" />
+        <div>
+          <h1>LeetSync Settings</h1>
+          <p class="subtitle">Manage GitHub connection, repository target, code source, and optional BYOK AI configuration.</p>
+        </div>
+      </div>
+      <button id="btn-open-onboarding" class="btn btn-secondary" type="button">Run Onboarding Wizard</button>
+    </header>
+
+    <div id="status-banner" class="banner hidden"></div>
+
+    <!-- GitHub Section -->
+    <section class="card">
+      <h2>GitHub Connection</h2>
+      <div class="info-row">
+        <span>Account:</span>
+        <strong id="gh-account">Not connected</strong>
+      </div>
+      <div class="info-row">
+        <span>Repository:</span>
+        <strong id="gh-repo">None selected</strong>
+      </div>
+      <div class="info-row">
+        <span>Branch:</span>
+        <strong id="gh-branch">—</strong>
+      </div>
+
+      <div id="gh-signin-box" class="subcard">
+        <div class="info-row">
+          <span>OAuth Mode:</span>
+          <strong id="gh-oauth-mode">Checking...</strong>
+        </div>
+        <label class="field">
+          <span>Development Override: Custom GitHub OAuth Client ID (Optional if Production ID is set)</span>
+          <input id="gh-client-id" type="text" placeholder="Leave blank for Production, or enter Ov23li..." autocomplete="off" />
+        </label>
+        <div class="actions">
+          <button id="btn-gh-signin" class="btn btn-primary" type="button">Sign in with GitHub (Device Flow)</button>
+        </div>
+        <div id="device-flow-box" class="device-box hidden">
+          <p>Open <a id="device-uri" href="https://github.com/login/device" target="_blank" rel="noreferrer">https://github.com/login/device</a> and enter code:</p>
+          <div class="device-code" id="device-code">----</div>
+          <div class="actions">
+            <button id="btn-poll-device" class="btn btn-primary" type="button">Check Authorization</button>
+            <button id="btn-cancel-device" class="btn btn-secondary" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="gh-connected-actions" class="actions hidden">
+        <button id="btn-validate-token" class="btn btn-secondary" type="button">Validate Token</button>
+        <button id="btn-load-repos" class="btn btn-secondary" type="button">Change Repository</button>
+        <button id="btn-signout" class="btn btn-danger" type="button">Sign Out</button>
+      </div>
+
+      <div id="repo-picker" class="subcard hidden">
+        <h3>Select or Create Repository</h3>
+        <div class="field-inline">
+          <select id="repo-select"></select>
+          <input id="branch-input" type="text" placeholder="Branch (e.g. main)" />
+          <button id="btn-save-repo" class="btn btn-primary" type="button">Select</button>
+        </div>
+        <div id="leetsync-repo-badge" class="hint"></div>
+
+        <hr class="divider" />
+        <h4>Create New Repository</h4>
+        <div class="field-inline">
+          <input id="new-repo-name" type="text" placeholder="leetcode-solutions" />
+          <label class="checkbox-label">
+            <input id="new-repo-private" type="checkbox" checked /> Private
+          </label>
+          <button id="btn-create-repo" class="btn btn-secondary" type="button">Create &amp; Select</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Code Source & Explanation Preferences -->
+    <section class="card">
+      <h2>Code Source &amp; Explanation Preferences</h2>
+      <label class="field">
+        <span>Default Code Source</span>
+        <select id="pref-code-source">
+          <option value="accepted_submission">Latest Accepted Submission</option>
+          <option value="editor">Current Editor Code</option>
+          <option value="ask">Ask Every Time</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Explanation Mode</span>
+        <select id="pref-explanation-mode">
+          <option value="manual">Manual explanations</option>
+          <option value="ai_optional">Optional AI-generated explanations</option>
+        </select>
+      </label>
+
+      <label class="checkbox-label">
+        <input id="pref-review-ai" type="checkbox" checked />
+        Review AI explanations before pushing (Phase 19)
+      </label>
+
+      <div class="actions">
+        <button id="btn-save-prefs" class="btn btn-primary" type="button">Save Preferences</button>
+      </div>
+    </section>
+
+    <!-- Optional AI (BYOK) -->
+    <section class="card">
+      <h2>Optional AI Configuration (Bring Your Own Key)</h2>
+      <p class="hint">
+        AI explanation generation is <strong>disabled by default</strong>. Phase 18 stores optional BYOK configuration locally only and never sends your code or problem data to any AI provider.
+      </p>
+
+      <label class="checkbox-label">
+        <input id="ai-enabled" type="checkbox" />
+        Enable optional AI explanations (for Phase 19)
+      </label>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Provider</span>
+          <select id="ai-provider">
+            <option value="">None selected</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <input id="ai-model" type="text" placeholder="e.g. gpt-4o-mini" />
+        </label>
+      </div>
+
+      <label class="field">
+        <span>API Key (local-only, never synced)</span>
+        <input id="ai-api-key" type="password" placeholder="Enter API key to save or replace" autocomplete="off" />
+      </label>
+      <div class="info-row">
+        <span>Saved API Key Status:</span>
+        <strong id="ai-key-status">Not saved</strong>
+      </div>
+
+      <div class="actions">
+        <button id="btn-save-ai" class="btn btn-primary" type="button">Save AI Settings</button>
+        <button id="btn-clear-ai" class="btn btn-danger" type="button">Remove Saved API Key</button>
+      </div>
+    </section>
+
+    <section class="card security-note">
+      <h3>Storage &amp; Security Notice</h3>
+      <p class="hint">
+        Chrome's <code>chrome.storage.local</code> is profile-scoped local storage and is <strong>not</strong> an encrypted hardware credential vault. Credentials are restricted to trusted extension contexts and are never exposed to LeetCode page scripts, content scripts, git repositories, or logs.
+      </p>
+    </section>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

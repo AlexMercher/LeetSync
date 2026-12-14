@@ -415,3 +415,13 @@ User submits `solution.py` for Problem #1.
 | **Protected Mode (Missing `.git`)** | User deletes `.git` folder inside repository. | **YES** | User opens `RepositorySetupDialog` to re-clone or re-initialize Git repository. |
 | **Offline Mode** | Internet connection drops or GitHub remote is unreachable. | **YES** | Local solution creation and local Git commits remain fully functional. Pushes resume when online. |
 | **Pending Push** | Git commit succeeds locally but network push fails or is offline. | **YES** | User clicks "Sync to GitHub" when connection is restored to push local commit. |
+
+---
+
+## Part 12 — Phase 18 Chrome Extension Foundation (Independent Runtime)
+
+- **Runtime Independence**: `chrome-extension/` runs as a standalone Manifest V3 extension with zero build step and zero runtime dependency on Python/Qt.
+- **No Auto-Sync**: Extraction and synchronization are never triggered automatically on LeetCode submission; extraction runs only on explicit user action from the extension popup.
+- **Strict Code Source Separation**: Mode A (`accepted_submission`) verifies problem slug, `Accepted` status, language, and non-empty code, and never silently substitutes Mode B (`editor`) code on failure.
+- **Phase 18 Boundary**: Repository pushing, `.leetsync-state.json` mutation, and AI explanation generation are intentionally deferred to Phase 19.
+

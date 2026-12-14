@@ -1,0 +1,229 @@
+/**
+ * @fileoverview Centralized local storage manager for LeetSync Chrome Extension.
+ *
+ * SECURITY NOTICE:
+ * chrome.storage.local is NOT an encrypted credential vault. Values are stored
+ * on disk inside the user's Chrome profile directory. Access is restricted to
+ * trusted extension contexts (service worker, popup, options, onboarding) and
+ * MUST NEVER be exposed to content scripts, page scripts, git repositories,
+ * diagnostic exports, or logs.
+ */
+
+export const STORAGE_KEYS = Object.freeze({
+  PREFERENCES: "leetsync_preferences",
+  AUTH: "leetsync_auth",
+  AI_CREDENTIALS: "leetsync_ai_credentials",
+  EXTRACTION_CACHE: "leetsync_extraction_cache",
+  ONBOARDING: "leetsync_onboarding",
+});
+
+export const DEFAULT_PREFERENCES = Object.freeze({
+  codeSource: "accepted_submission", // "accepted_submission" | "editor" | "ask"
+  explanationMode: "manual", // "manual" | "ai_optional"
+  reviewAiBeforePush: true,
+  aiEnabled: false, // Disabled by default
+  aiProvider: "",
+  aiModel: "",
+  githubClientId: "",
+  theme: "dark", // "dark" | "light"
+});
+
+export const DEFAULT_AUTH = Object.freeze({
+  accessToken: "",
+  tokenType: "bearer",
+  scope: "",
+  user: null,
+  selectedRepo: null,
+  deviceFlow: null,
+  validatedAt: "",
+});
+
+export const DEFAULT_AI_CREDENTIALS = Object.freeze({
+  apiKey: "",
+  provider: "",
+  updatedAt: "",
+});
+
+export const DEFAULT_ONBOARDING = Object.freeze({
+  completed: false,
+  currentStep: 1,
+  completedAt: "",
+});
+
+function defaultLocalArea() {
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+    return chrome.storage.local;
+  }
+  throw new Error("chrome.storage.local is unavailable in this environment.");
+}
+
+export class StorageManager {
+  /**
+   * @param {{ get: Function, set: Function, remove: Function }} [storageArea]
+   */
+  constructor(storageArea = null) {
+    this._storage = storageArea;
+  }
+
+  _area() {
+    return this._storage || defaultLocalArea();
+  }
+
+  async _getKey(key, fallback) {
+    const result = await this._area().get(key);
+    const value = result ? result[key] : undefined;
+    if (!value || typeof value !== "object") {
+      return structuredClone(fallback);
+    }
+    return { ...structuredClone(fallback), ...value };
+  }
+
+  async _setKey(key, value) {
+    await this._area().set({ [key]: value });
+  }
+
+  // ── Non-sensitive Preferences ───────────────────────────────────────────────
+
+  async getPreferences() {
+    return this._getKey(STORAGE_KEYS.PREFERENCES, DEFAULT_PREFERENCES);
+  }
+
+  async savePreferences(partial) {
+    const current = await this.getPreferences();
+    const next = {
+      ...current,
+      ...(partial && typeof partial === "object" ? partial : {}),
+    };
+    // Enforce valid enums
+    if (!["accepted_submission", "editor", "ask"].includes(next.codeSource)) {
+      next.codeSource = DEFAULT_PREFERENCES.codeSource;
+    }
+    if (!["manual", "ai_optional"].includes(next.explanationMode)) {
+      next.explanationMode = DEFAULT_PREFERENCES.explanationMode;
+    }
+    next.aiEnabled = Boolean(next.aiEnabled);
+    next.reviewAiBeforePush = Boolean(next.reviewAiBeforePush);
+    await this._setKey(STORAGE_KEYS.PREFERENCES, next);
+    return next;
+  }
+
+  // ── Authentication Credentials ──────────────────────────────────────────────
+
+  async getAuth() {
+    return this._getKey(STORAGE_KEYS.AUTH, DEFAULT_AUTH);
+  }
+
+  async saveAuth(partial) {
+    const current = await this.getAuth();
+    const next = {
+      ...current,
+      ...(partial && typeof partial === "object" ? partial : {}),
+    };
+    await this._setKey(STORAGE_KEYS.AUTH, next);
+    return next;
+  }
+
+  async clearAuth() {
+    await this._area().remove(STORAGE_KEYS.AUTH);
+    return structuredClone(DEFAULT_AUTH);
+  }
+
+  // ── AI Credentials (BYOK, local-only, never synced) ─────────────────────────
+
+  async getAiCredentials() {
+    return this._getKey(STORAGE_KEYS.AI_CREDENTIALS, DEFAULT_AI_CREDENTIALS);
+  }
+
+  async saveAiCredentials(provider, apiKey) {
+    const trimmedKey = typeof apiKey === "string" ? apiKey.trim() : "";
+    const cleanProvider = typeof provider === "string" ? provider.trim().toLowerCase() : "";
+    const next = {
+      provider: cleanProvider,
+      apiKey: trimmedKey,
+      updatedAt: new Date().toISOString(),
+    };
+    await this._setKey(STORAGE_KEYS.AI_CREDENTIALS, next);
+    return { hasApiKey: Boolean(trimmedKey), provider: cleanProvider };
+  }
+
+  async clearAiCredentials() {
+    await this._area().remove(STORAGE_KEYS.AI_CREDENTIALS);
+    return { hasApiKey: false, provider: "" };
+  }
+
+  // ── Temporary Extraction Cache ──────────────────────────────────────────────
+
+  async getExtractionCache() {
+    const result = await this._area().get(STORAGE_KEYS.EXTRACTION_CACHE);
+    return result ? result[STORAGE_KEYS.EXTRACTION_CACHE] || null : null;
+  }
+
+  async saveExtractionCache(extraction) {
+    const payload = {
+      extraction,
+      cachedAt: new Date().toISOString(),
+    };
+    await this._setKey(STORAGE_KEYS.EXTRACTION_CACHE, payload);
+    return payload;
+  }
+
+  async clearExtractionCache() {
+    await this._area().remove(STORAGE_KEYS.EXTRACTION_CACHE);
+  }
+
+  // ── Onboarding State ────────────────────────────────────────────────────────
+
+  async getOnboarding() {
+    return this._getKey(STORAGE_KEYS.ONBOARDING, DEFAULT_ONBOARDING);
+  }
+
+  async saveOnboarding(partial) {
+    const current = await this.getOnboarding();
+    const next = {
+      ...current,
+      ...(partial && typeof partial === "object" ? partial : {}),
+    };
+    await this._setKey(STORAGE_KEYS.ONBOARDING, next);
+    return next;
+  }
+
+  // ── Redacted Status Snapshot (safe for UI rendering) ────────────────────────
+
+  async getRedactedStatus() {
+    const [prefs, auth, aiCreds, onboarding, extractionCache] = await Promise.all([
+      this.getPreferences(),
+      this.getAuth(),
+      this.getAiCredentials(),
+      this.getOnboarding(),
+      this.getExtractionCache(),
+    ]);
+
+    return {
+      preferences: prefs,
+      auth: {
+        isConnected: Boolean(auth.accessToken),
+        user: auth.user,
+        scope: auth.scope,
+        selectedRepo: auth.selectedRepo,
+        deviceFlow: auth.deviceFlow
+          ? {
+              userCode: auth.deviceFlow.userCode,
+              verificationUri: auth.deviceFlow.verificationUri,
+              expiresAt: auth.deviceFlow.expiresAt,
+              interval: auth.deviceFlow.interval,
+            }
+          : null,
+        validatedAt: auth.validatedAt,
+      },
+      ai: {
+        enabled: prefs.aiEnabled,
+        provider: prefs.aiProvider,
+        model: prefs.aiModel,
+        hasApiKey: Boolean(aiCreds.apiKey),
+        keyProvider: aiCreds.provider,
+      },
+      onboarding,
+      extractionCache,
+    };
+  }
+}
