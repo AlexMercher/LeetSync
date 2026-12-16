@@ -1,9 +1,11 @@
 import { MESSAGE_TYPES } from "../utils/messaging.js";
 import { listAiProviders } from "../ai/provider.js";
-import { resolveGitHubClientId } from "../core/oauth-config.js";
+import { resolveGitHubAppConfig } from "../core/oauth-config.js";
 
 const banner = document.getElementById("ob-banner");
 const clientIdInput = document.getElementById("ob-client-id");
+const installUrlInput = document.getElementById("ob-install-url");
+const installAppLink = document.getElementById("ob-install-app-link");
 const startFlowBtn = document.getElementById("ob-start-flow");
 const next1Btn = document.getElementById("ob-next-1");
 const next2Btn = document.getElementById("ob-next-2");
@@ -27,16 +29,22 @@ function stopPolling() {
 }
 
 function updateOAuthReadiness() {
-  const resolved = resolveGitHubClientId(clientIdInput.value);
+  const resolved = resolveGitHubAppConfig({
+    customClientId: clientIdInput.value,
+    customInstallUrl: installUrlInput?.value || "",
+  });
+  if (installAppLink) {
+    installAppLink.href = resolved.installUrl || "https://github.com/settings/installations";
+  }
   if (resolved.mode === "production") {
-    oauthModeEl.textContent = "OAuth Mode: Production (Built-in Client ID)";
+    oauthModeEl.textContent = "GitHub App Mode: Production (Built-in Client ID)";
     startFlowBtn.disabled = false;
   } else if (resolved.mode === "development_override") {
-    oauthModeEl.textContent = "OAuth Mode: Development Override";
+    oauthModeEl.textContent = "GitHub App Mode: Custom Client ID";
     startFlowBtn.disabled = false;
   } else {
     oauthModeEl.textContent =
-      "OAuth Client ID required: Production Client ID is not configured. Register a GitHub OAuth App with Device Flow enabled and enter its public Client ID below.";
+      "GitHub App Client ID required: Register a GitHub App with Device Flow enabled and enter its public Client ID below.";
     startFlowBtn.disabled = true;
   }
 }
@@ -111,9 +119,12 @@ async function refreshState({ applyRecovery = false } = {}) {
   if (!clientIdInput.value && preferences.githubClientId) {
     clientIdInput.value = preferences.githubClientId;
   }
+  if (installUrlInput && !installUrlInput.value && preferences.githubInstallUrl) {
+    installUrlInput.value = preferences.githubInstallUrl;
+  }
   updateOAuthReadiness();
 
-  const connected = Boolean(auth.isConnected && auth.user);
+  const connected = Boolean(auth.isConnected && auth.user) && !setupHealth?.legacyMigrationRequired;
   document.getElementById("ob-gh-connected").classList.toggle("hidden", !connected);
   document.getElementById("ob-gh-form").classList.toggle("hidden", connected);
   if (connected) {
@@ -142,7 +153,13 @@ async function refreshState({ applyRecovery = false } = {}) {
   document.getElementById("ob-ai-provider").value = ai.provider || "";
   document.getElementById("ob-ai-model").value = ai.model || "";
 
-  if (applyRecovery && setupHealth?.onboardingNeedsRepair) {
+  if (applyRecovery && setupHealth?.legacyMigrationRequired) {
+    showBanner(
+      "Upgrade required: LeetSync now uses repository-scoped GitHub App permissions. Re-authenticate below (your preferences and drafts are preserved). After migrating, you can revoke the old LeetSync OAuth App in GitHub Settings → Applications → Authorized OAuth Apps.",
+      true
+    );
+    goToStep(1);
+  } else if (applyRecovery && setupHealth?.onboardingNeedsRepair) {
     showBanner(
       `Previous setup was incomplete (${setupHealth.missingItems.join(", ")}). Complete the missing step below — your existing settings were preserved.`,
       true
@@ -190,11 +207,14 @@ async function loadRepositories() {
     cachedRepos = resp.repos || [];
     const select = document.getElementById("ob-repo-select");
     select.innerHTML = "";
-    if (cachedRepos.length === 0) {
+    if (resp.needsAppInstallation || cachedRepos.length === 0) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No repositories found — create one below";
+      opt.textContent = resp.needsAppInstallation
+        ? "Install the LeetSync GitHub App first, then click Refresh"
+        : "No authorized repositories found — grant access on GitHub, then Refresh";
       select.appendChild(opt);
+      if (resp.message) showBanner(resp.message, true);
       return;
     }
     for (const r of cachedRepos) {
@@ -205,7 +225,7 @@ async function loadRepositories() {
     }
   } finally {
     btn.disabled = false;
-    btn.textContent = "Load My GitHub Repositories";
+    btn.textContent = "Refresh Authorized Repositories";
   }
 }
 
@@ -225,6 +245,7 @@ providerSelect.addEventListener("change", () => {
 });
 
 clientIdInput.addEventListener("input", updateOAuthReadiness);
+installUrlInput?.addEventListener("input", updateOAuthReadiness);
 
 document.querySelectorAll(".next-btn").forEach((btn) => {
   btn.addEventListener("click", () => goToStep(Number(btn.dataset.next)));
@@ -238,7 +259,10 @@ startFlowBtn.addEventListener("click", async () => {
   startFlowBtn.disabled = true;
   const resp = await chrome.runtime.sendMessage({
     type: MESSAGE_TYPES.START_GITHUB_DEVICE_FLOW,
-    payload: { clientId: clientIdInput.value },
+    payload: {
+      clientId: clientIdInput.value,
+      installUrl: installUrlInput?.value || "",
+    },
   });
   updateOAuthReadiness();
   if (!resp?.success) {
@@ -300,21 +324,6 @@ document.getElementById("ob-select-repo").addEventListener("click", async () => 
     return;
   }
   showBanner(`Selected ${found.fullName} (${found.defaultBranch}).`);
-  await refreshState();
-});
-
-document.getElementById("ob-create-repo").addEventListener("click", async () => {
-  const name = document.getElementById("ob-new-repo-name").value.trim();
-  const isPrivate = document.getElementById("ob-new-repo-private").checked;
-  const resp = await chrome.runtime.sendMessage({
-    type: MESSAGE_TYPES.CREATE_GITHUB_REPO,
-    payload: { name, isPrivate, autoInit: true },
-  });
-  if (!resp?.success) {
-    showBanner(resp?.message || "Failed to create repository.", true);
-    return;
-  }
-  showBanner(`Created and selected ${resp.repo.fullName}.`);
   await refreshState();
 });
 

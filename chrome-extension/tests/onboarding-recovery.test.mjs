@@ -20,17 +20,19 @@ test("evaluateSetupHealth detects invalid completed onboarding and preserves exi
   assert.equal(status.setupHealth.isConfigured, false);
   assert.equal(status.setupHealth.onboardingNeedsRepair, true);
   assert.equal(status.setupHealth.recommendedStep, 1);
-  assert.deepEqual(status.setupHealth.missingItems, ["GitHub authentication", "Target GitHub repository"]);
+  assert.deepEqual(status.setupHealth.missingItems, ["GitHub App authentication", "Authorized GitHub App repository"]);
   assert.equal(status.preferences.codeSource, "editor");
 
-  // After GitHub auth, recommendedStep advances to 2 (Repository)
-  await storage.saveAuth({ accessToken: "gho_valid", user: { login: "octocat" } });
+  // After GitHub App auth, recommendedStep advances to 2 (Repository)
+  await storage.saveAuth({ authKind: "github_app", accessToken: "ghu_valid", user: { login: "octocat" } });
   const status2 = await storage.getRedactedStatus();
   assert.equal(status2.setupHealth.recommendedStep, 2);
   assert.equal(status2.setupHealth.onboardingNeedsRepair, true);
 
-  // After repository selection, setupHealth becomes configured (AI still optional/disabled)
-  await storage.saveAuth({ selectedRepo: { owner: "octocat", name: "leetsync", fullName: "octocat/leetsync" } });
+  // After repository selection with installationId, setupHealth becomes configured (AI still optional/disabled)
+  await storage.saveAuth({
+    selectedRepo: { installationId: 1, owner: "octocat", name: "leetsync", fullName: "octocat/leetsync" },
+  });
   const status3 = await storage.getRedactedStatus();
   assert.equal(status3.setupHealth.isConfigured, true);
   assert.equal(status3.setupHealth.onboardingNeedsRepair, false);

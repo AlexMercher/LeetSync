@@ -199,6 +199,7 @@ export class SyncManager {
       status: JOB_STATES.CHECKING_REPOSITORY,
       tabId,
       accountLogin,
+      installationId: repo.installationId ?? null,
       repoFullName: repo.fullName,
       owner: repo.owner,
       repoName: repo.name,
@@ -601,6 +602,22 @@ export class SyncManager {
         },
       });
       return { success: false, job: failed };
+    }
+
+    // Revalidate GitHub App installation access before publishing commits
+    if (job.installationId !== null && typeof this.repo.verifyInstallationAccess === "function") {
+      const accessCheck = await this.repo.verifyInstallationAccess(job.owner, job.repoName);
+      if (!accessCheck.success) {
+        const failed = await this._persistJob({
+          ...job,
+          status: JOB_STATES.FAILED,
+          error: {
+            code: accessCheck.errorCode || "REPO_ACCESS_REVOKED",
+            message: accessCheck.message,
+          },
+        });
+        return { success: false, job: failed };
+      }
     }
 
     let currentJob = await this._persistJob({

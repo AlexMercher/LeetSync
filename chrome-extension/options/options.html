@@ -39,12 +39,16 @@
 
       <div id="gh-signin-box" class="subcard">
         <div class="info-row">
-          <span>OAuth Mode:</span>
+          <span>GitHub App Mode:</span>
           <strong id="gh-oauth-mode">Checking...</strong>
         </div>
         <label class="field">
-          <span>Custom GitHub OAuth Client ID (Optional)</span>
-          <input id="gh-client-id" type="text" placeholder="Leave blank for default, or enter Ov23li..." autocomplete="off" />
+          <span>Custom GitHub App Client ID (Optional)</span>
+          <input id="gh-client-id" type="text" placeholder="Leave blank for default, or enter Iv23li..." autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Custom GitHub App Install URL (Optional)</span>
+          <input id="gh-install-url" type="text" placeholder="https://github.com/apps/<your-app>/installations/new" autocomplete="off" />
         </label>
         <div class="actions">
           <button id="btn-gh-signin" class="btn btn-primary" type="button">Sign in with GitHub (Device Flow)</button>
@@ -66,23 +70,17 @@
       </div>
 
       <div id="repo-picker" class="subcard hidden">
-        <h3>Select or Create Repository</h3>
+        <h3>Select Authorized Repository</h3>
+        <div class="actions">
+          <a id="opt-install-app-link" class="btn btn-secondary" href="https://github.com/settings/installations" target="_blank" rel="noreferrer">Install / Configure GitHub App</a>
+          <a class="btn btn-secondary" href="https://github.com/new" target="_blank" rel="noreferrer">Create Repository on GitHub</a>
+        </div>
         <div class="field-inline">
           <select id="repo-select"></select>
           <input id="branch-input" type="text" placeholder="Branch (e.g. main)" />
           <button id="btn-save-repo" class="btn btn-primary" type="button">Select</button>
         </div>
         <div id="leetsync-repo-badge" class="hint"></div>
-
-        <hr class="divider" />
-        <h4>Create New Repository</h4>
-        <div class="field-inline">
-          <input id="new-repo-name" type="text" placeholder="leetcode-solutions" />
-          <label class="checkbox-label">
-            <input id="new-repo-private" type="checkbox" checked /> Private
-          </label>
-          <button id="btn-create-repo" class="btn btn-secondary" type="button">Create &amp; Select</button>
-        </div>
       </div>
     </section>
 

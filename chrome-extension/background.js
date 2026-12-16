@@ -28,7 +28,7 @@ import { MESSAGE_TYPES, validateRuntimeMessage } from "./utils/messaging.js";
 
 const storage = new StorageManager();
 const authManager = new AuthManager(storage);
-const repositoryManager = new RepositoryManager(storage);
+const repositoryManager = new RepositoryManager(storage, null, authManager);
 const syncManager = new SyncManager({ storage, repositoryManager });
 const metadataManager = new MetadataManager();
 
@@ -248,7 +248,7 @@ async function dispatchTrustedMessage(message) {
       return { success: true, status: await storage.getRedactedStatus() };
 
     case MESSAGE_TYPES.START_GITHUB_DEVICE_FLOW:
-      return authManager.startDeviceFlow(payload.clientId, payload.scope);
+      return authManager.startDeviceFlow(payload.clientId, payload.installUrl);
 
     case MESSAGE_TYPES.POLL_GITHUB_DEVICE_FLOW:
       return authManager.pollDeviceFlow();

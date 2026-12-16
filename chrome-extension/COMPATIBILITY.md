@@ -153,7 +153,7 @@ Owned by `core/state_manager.py`:
 Owned by `core/repository_manager.py` and `core/health_manager.py`:
 - **Commit Message**: `LeetCode {problem_number}: {problem_title}` (e.g., `LeetCode 1: Two Sum`).
 - **Health Checks** (for non-empty repos): `.git` exists, no merge/rebase/cherry-pick in progress, `.leetsync.json` exists, `.leetsync-state.json` exists and parses with `schema_version == 1`, and every problem folder and `solution.<ext>` listed in state exists on disk.
-- **Empty Repos**: A repository with only `.git/` (no other files) is in `"initializing"` mode and is valid for bootstrapping `.leetsync.json`, `.leetsync-state.json`, `README.md`, and the first solution in a single atomic commit.
+- **Authentication Boundary**: Extension uses GitHub App user access tokens (`Contents: Read & write`, `Metadata: Read-only`) scoped to authorized repositories via `/user/installations/{id}/repositories`. Repository files and `.leetsync-state.json` remain 100% compatible with LeetSync Desktop.
 
 ---
 

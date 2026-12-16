@@ -1,12 +1,14 @@
 import { MESSAGE_TYPES } from "../utils/messaging.js";
 import { listAiProviders } from "../ai/provider.js";
-import { resolveGitHubClientId } from "../core/oauth-config.js";
+import { resolveGitHubAppConfig } from "../core/oauth-config.js";
 
 const statusBanner = document.getElementById("status-banner");
 const ghAccount = document.getElementById("gh-account");
 const ghRepo = document.getElementById("gh-repo");
 const ghBranch = document.getElementById("gh-branch");
 const ghClientId = document.getElementById("gh-client-id");
+const ghInstallUrl = document.getElementById("gh-install-url");
+const optInstallAppLink = document.getElementById("opt-install-app-link");
 const ghSignInBox = document.getElementById("gh-signin-box");
 const ghConnectedActions = document.getElementById("gh-connected-actions");
 const deviceFlowBox = document.getElementById("device-flow-box");
@@ -56,15 +58,22 @@ async function refreshStatus() {
   const { auth, preferences, ai } = resp.status;
 
   ghClientId.value = preferences.githubClientId || "";
-  const oauthResolved = resolveGitHubClientId(preferences.githubClientId || "");
+  if (ghInstallUrl) ghInstallUrl.value = preferences.githubInstallUrl || "";
+  const oauthResolved = resolveGitHubAppConfig({
+    customClientId: preferences.githubClientId || "",
+    customInstallUrl: preferences.githubInstallUrl || "",
+  });
+  if (optInstallAppLink) {
+    optInstallAppLink.href = oauthResolved.installUrl || "https://github.com/settings/installations";
+  }
   const oauthModeEl = document.getElementById("gh-oauth-mode");
   if (oauthModeEl) {
     oauthModeEl.textContent =
       oauthResolved.mode === "production"
         ? "Production (Built-in Client ID)"
         : oauthResolved.mode === "development_override"
-          ? "Development Override"
-          : "Unconfigured (Enter Development Client ID)";
+          ? "Custom Client ID"
+          : "Unconfigured (Enter GitHub App Client ID)";
   }
 
   if (auth.isConnected && auth.user) {
@@ -111,7 +120,10 @@ document.getElementById("btn-open-onboarding").addEventListener("click", () => {
 document.getElementById("btn-gh-signin").addEventListener("click", async () => {
   const resp = await chrome.runtime.sendMessage({
     type: MESSAGE_TYPES.START_GITHUB_DEVICE_FLOW,
-    payload: { clientId: ghClientId.value },
+    payload: {
+      clientId: ghClientId.value,
+      installUrl: ghInstallUrl?.value || "",
+    },
   });
   if (!resp?.success) {
     showBanner(resp?.message || "Failed to start GitHub sign-in.", true);
@@ -201,21 +213,6 @@ document.getElementById("btn-save-repo").addEventListener("click", async () => {
     payload: { repo: { ...found, selectedBranch: branch, isLeetSyncRepo } },
   });
   showBanner(`Selected repository ${found.fullName} (${branch}).`);
-  await refreshStatus();
-});
-
-document.getElementById("btn-create-repo").addEventListener("click", async () => {
-  const name = document.getElementById("new-repo-name").value.trim();
-  const isPrivate = document.getElementById("new-repo-private").checked;
-  const resp = await chrome.runtime.sendMessage({
-    type: MESSAGE_TYPES.CREATE_GITHUB_REPO,
-    payload: { name, isPrivate, autoInit: true },
-  });
-  if (!resp?.success) {
-    showBanner(resp?.message || "Failed to create repository.", true);
-    return;
-  }
-  showBanner(`Created and selected ${resp.repo.fullName}.`);
   await refreshStatus();
 });
 

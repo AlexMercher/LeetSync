@@ -245,10 +245,14 @@ async function init() {
       const repairCard = document.getElementById("setup-repair-card");
       const repairTitle = document.getElementById("setup-repair-title");
       const repairMsg = document.getElementById("setup-repair-msg");
-      repairTitle.textContent = setupHealth.onboardingNeedsRepair
-        ? "Setup Repair Required"
-        : "Complete Setup";
-      repairMsg.textContent = `Missing: ${setupHealth.missingItems.join(", ")}. Your existing settings were preserved.`;
+      repairTitle.textContent = setupHealth.legacyMigrationRequired
+        ? "GitHub App Upgrade Required"
+        : setupHealth.onboardingNeedsRepair
+          ? "Setup Repair Required"
+          : "Complete Setup";
+      repairMsg.textContent = setupHealth.legacyMigrationRequired
+        ? "LeetSync now uses repository-scoped GitHub App permissions. Re-authenticate via Setup (your preferences and drafts are preserved)."
+        : `Missing: ${setupHealth.missingItems.join(", ")}. Your existing settings were preserved.`;
       repairCard.classList.remove("hidden");
     }
 

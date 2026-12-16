@@ -27,10 +27,12 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   aiProvider: "",
   aiModel: "",
   githubClientId: "",
+  githubInstallUrl: "",
   theme: "dark", // "dark" | "light"
 });
 
 export const DEFAULT_AUTH = Object.freeze({
+  authKind: "", // "github_app" | "legacy_oauth" | ""
   accessToken: "",
   refreshToken: "",
   expiresAt: 0,
@@ -285,26 +287,46 @@ export class StorageManager {
   }
 }
 
+export function isLegacyOAuthToken(auth) {
+  if (!auth || !auth.accessToken) return false;
+  if (auth.authKind === "github_app") return false;
+  if (auth.authKind === "legacy_oauth") return true;
+  if (String(auth.accessToken).startsWith("gho_")) return true;
+  if (Boolean(auth.scope) && !auth.refreshToken) return true;
+  return false;
+}
+
 /**
- * Evaluates whether mandatory configuration (GitHub auth, selected repository,
- * and valid code source) is complete, and detects invalid persisted onboarding state.
+ * Evaluates whether mandatory configuration (GitHub App auth, selected repository
+ * with installationId, and valid code source) is complete, and detects legacy OAuth
+ * or invalid persisted onboarding state.
  */
 export function evaluateSetupHealth({ preferences, auth, onboarding }) {
-  const hasGitHubAuth = Boolean(auth?.accessToken && auth?.user?.login);
-  const hasSelectedRepo = Boolean(auth?.selectedRepo?.owner && auth?.selectedRepo?.name);
+  const legacyMigrationRequired = isLegacyOAuthToken(auth);
+  const hasGitHubAuth = Boolean(auth?.accessToken && auth?.user?.login) && !legacyMigrationRequired;
+  const hasSelectedRepo = Boolean(
+    auth?.selectedRepo?.owner &&
+      auth?.selectedRepo?.name &&
+      (auth?.selectedRepo?.installationId || auth?.selectedRepo?.installationId === 0)
+  ) && !legacyMigrationRequired;
   const hasCodeSource = ["accepted_submission", "editor", "ask"].includes(preferences?.codeSource);
 
   const missingItems = [];
-  if (!hasGitHubAuth) missingItems.push("GitHub authentication");
-  if (!hasSelectedRepo) missingItems.push("Target GitHub repository");
+  if (legacyMigrationRequired) {
+    missingItems.push("GitHub App migration (re-authenticate with repository-scoped GitHub App)");
+  } else if (!hasGitHubAuth) {
+    missingItems.push("GitHub App authentication");
+  }
+  if (!hasSelectedRepo) missingItems.push("Authorized GitHub App repository");
   if (!hasCodeSource) missingItems.push("Default code source");
 
   const isConfigured = missingItems.length === 0;
-  const onboardingNeedsRepair = Boolean(onboarding?.completed) && !isConfigured;
+  const onboardingNeedsRepair = (Boolean(onboarding?.completed) && !isConfigured) || legacyMigrationRequired;
   const recommendedStep = !hasGitHubAuth ? 1 : !hasSelectedRepo ? 2 : !hasCodeSource ? 3 : 5;
 
   return {
     isConfigured,
+    legacyMigrationRequired,
     hasGitHubAuth,
     hasSelectedRepo,
     hasCodeSource,

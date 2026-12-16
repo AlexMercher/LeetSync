@@ -39,16 +39,29 @@ export class RepositoryManager {
   /**
    * @param {import('../storage/storage-manager.js').StorageManager} storageManager
    * @param {typeof fetch} [fetchImpl]
+   * @param {import('./auth-manager.js').AuthManager} [authManager]
    */
-  constructor(storageManager, fetchImpl = null) {
+  constructor(storageManager, fetchImpl = null, authManager = null) {
     this.storage = storageManager;
     this._fetch = fetchImpl || globalThis.fetch.bind(globalThis);
+    this._authManager = authManager;
   }
 
   async _requireToken() {
+    if (this._authManager) {
+      const res = await this._authManager.getValidAccessToken();
+      if (!res.success) {
+        const err = new Error(res.message || "UNAUTHENTICATED");
+        err.errorCode = res.status === "legacy_migration_required" ? "LEGACY_MIGRATION_REQUIRED" : "UNAUTHENTICATED";
+        throw err;
+      }
+      return res.accessToken;
+    }
     const auth = await this.storage.getAuth();
     if (!auth.accessToken) {
-      throw new Error("UNAUTHENTICATED");
+      const err = new Error("UNAUTHENTICATED");
+      err.errorCode = "UNAUTHENTICATED";
+      throw err;
     }
     return auth.accessToken;
   }
@@ -62,30 +75,28 @@ export class RepositoryManager {
   }
 
   /**
-   * Lists repositories accessible to the authenticated user with pagination.
-   * Includes private repositories where authorized.
-   *
-   * @param {{ page?: number, perPage?: number, fetchAll?: boolean }} [options]
+   * Lists GitHub App installations accessible to the authenticated user (with pagination).
    */
-  async listRepositories(options = {}) {
+  async listInstallations() {
     let token;
     try {
       token = await this._requireToken();
-    } catch {
-      return { success: false, message: "Sign in to GitHub first.", repos: [] };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: err.errorCode || "UNAUTHENTICATED",
+        message: err.message || "Sign in to GitHub first.",
+        installations: [],
+      };
     }
 
-    const perPage = Math.min(100, Math.max(1, Number(options.perPage) || 50));
-    const startPage = Math.max(1, Number(options.page) || 1);
-    const fetchAll = Boolean(options.fetchAll);
-
-    const repos = [];
-    let page = startPage;
-    let hasNext = false;
+    const installations = [];
+    let page = 1;
+    const perPage = 100;
 
     try {
       while (true) {
-        const url = `${GITHUB_API_BASE}/user/repos?sort=updated&affiliation=owner,collaborator&per_page=${perPage}&page=${page}`;
+        const url = `${GITHUB_API_BASE}/user/installations?per_page=${perPage}&page=${page}`;
         const response = await this._fetch(url, { headers: this._headers(token) });
 
         if (response.status === 401) {
@@ -93,130 +104,208 @@ export class RepositoryManager {
             success: false,
             errorCode: "REVOKED_OR_EXPIRED",
             message: "GitHub authorization expired or was revoked. Please sign in again.",
-            repos: [],
+            installations: [],
           };
         }
-
+        if (response.status === 403) {
+          return {
+            success: false,
+            errorCode: "PERMISSION_ERROR",
+            message: "Permission denied or rate-limited listing GitHub App installations.",
+            installations: [],
+          };
+        }
         if (!response.ok) {
           return {
             success: false,
             errorCode: "GITHUB_API_ERROR",
-            message: `Failed to list repositories (HTTP ${response.status}).`,
-            repos: [],
+            message: `Failed to list GitHub App installations (HTTP ${response.status}).`,
+            installations: [],
           };
         }
 
-        const items = await response.json();
-        for (const item of items) {
-          repos.push({
-            id: item.id,
-            fullName: item.full_name,
-            owner: item.owner?.login || "",
-            name: item.name,
-            isPrivate: Boolean(item.private),
-            defaultBranch: item.default_branch || "main",
-            htmlUrl: item.html_url || "",
-            canPush: item.permissions ? Boolean(item.permissions.push || item.permissions.admin || item.permissions.maintain) : true,
+        const data = await response.json();
+        const items = Array.isArray(data.installations) ? data.installations : [];
+        for (const inst of items) {
+          installations.push({
+            id: inst.id,
+            accountLogin: inst.account?.login || "",
+            accountType: inst.account?.type || "User",
+            repositorySelection: inst.repository_selection || "selected",
+            permissions: inst.permissions || {},
+            suspendedAt: inst.suspended_at || null,
           });
         }
 
         const linkHeader = response.headers?.get?.("link") || "";
-        hasNext = linkHeader.includes('rel="next"');
-
-        if (!fetchAll || !hasNext || items.length < perPage) {
+        if (!linkHeader.includes('rel="next"') || items.length < perPage) {
           break;
         }
         page += 1;
+        if (page > 20) break;
+      }
+
+      return { success: true, installations };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: "NETWORK_ERROR",
+        message: `Network error listing GitHub App installations: ${err.message}`,
+        installations: [],
+      };
+    }
+  }
+
+  /**
+   * Lists repositories explicitly authorized for the user's LeetSync GitHub App installations.
+   * Uses GET /user/installations and GET /user/installations/{installation_id}/repositories.
+   */
+  async listRepositories(options = {}) {
+    let token;
+    try {
+      token = await this._requireToken();
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: err.errorCode || "UNAUTHENTICATED",
+        message: err.message || "Sign in to GitHub first.",
+        repos: [],
+      };
+    }
+
+    const instRes = await this.listInstallations();
+    if (!instRes.success) {
+      return { ...instRes, repos: [] };
+    }
+
+    const activeInstallations = instRes.installations.filter((i) => !i.suspendedAt);
+    if (activeInstallations.length === 0) {
+      return {
+        success: true,
+        repos: [],
+        installations: instRes.installations,
+        needsAppInstallation: true,
+        message: "Install the LeetSync GitHub App and grant access to your LeetCode repository.",
+      };
+    }
+
+    const perPage = Math.min(100, Math.max(1, Number(options.perPage) || 50));
+    const repos = [];
+
+    try {
+      for (const inst of activeInstallations) {
+        let page = 1;
+        while (true) {
+          const url = `${GITHUB_API_BASE}/user/installations/${encodeURIComponent(inst.id)}/repositories?per_page=${perPage}&page=${page}`;
+          const response = await this._fetch(url, { headers: this._headers(token) });
+
+          if (response.status === 401) {
+            return {
+              success: false,
+              errorCode: "REVOKED_OR_EXPIRED",
+              message: "GitHub authorization expired or was revoked. Please sign in again.",
+              repos: [],
+            };
+          }
+          if (response.status === 403 || response.status === 404) {
+            // Installation may have been removed or pending org approval
+            break;
+          }
+          if (!response.ok) {
+            return {
+              success: false,
+              errorCode: "GITHUB_API_ERROR",
+              message: `Failed to list installation repositories (HTTP ${response.status}).`,
+              repos: [],
+            };
+          }
+
+          const data = await response.json();
+          const items = Array.isArray(data.repositories) ? data.repositories : [];
+          const hasAppContentsWrite =
+            !inst.permissions?.contents || inst.permissions.contents === "write";
+
+          for (const item of items) {
+            const userCanPush = item.permissions
+              ? Boolean(item.permissions.push || item.permissions.admin || item.permissions.maintain)
+              : true;
+            repos.push({
+              id: item.id,
+              installationId: inst.id,
+              fullName: item.full_name,
+              owner: item.owner?.login || "",
+              name: item.name,
+              isPrivate: Boolean(item.private),
+              defaultBranch: item.default_branch || "main",
+              htmlUrl: item.html_url || "",
+              canPush: Boolean(userCanPush && hasAppContentsWrite),
+            });
+          }
+
+          const linkHeader = response.headers?.get?.("link") || "";
+          if (!linkHeader.includes('rel="next"') || items.length < perPage) {
+            break;
+          }
+          page += 1;
+          if (page > 20) break;
+        }
       }
 
       return {
         success: true,
         repos,
-        page,
-        hasNext,
+        installations: activeInstallations,
+        needsAppInstallation: false,
       };
     } catch (err) {
       return {
         success: false,
         errorCode: "NETWORK_ERROR",
-        message: `Network error listing repositories: ${err.message}`,
+        message: `Network error listing installation repositories: ${err.message}`,
         repos: [],
       };
     }
   }
 
   /**
-   * Creates a new GitHub repository for the authenticated user.
-   * @param {{ name: string, description?: string, isPrivate?: boolean, autoInit?: boolean }} params
+   * Verifies that the target repository is still authorized by an active GitHub App installation.
    */
-  async createRepository({ name, description = "LeetCode solutions synced with LeetSync", isPrivate = true, autoInit = true }) {
-    let token;
-    try {
-      token = await this._requireToken();
-    } catch {
-      return { success: false, message: "Sign in to GitHub first." };
+  async verifyInstallationAccess(owner, name) {
+    const listRes = await this.listRepositories({ perPage: 100 });
+    if (!listRes.success) {
+      return listRes;
     }
-
-    const cleanName = typeof name === "string" ? name.trim() : "";
-    if (!cleanName || !/^[a-zA-Z0-9._-]+$/.test(cleanName)) {
+    const targetFull = `${owner}/${name}`.toLowerCase();
+    const match = listRes.repos.find((r) => r.fullName.toLowerCase() === targetFull);
+    if (!match) {
       return {
         success: false,
-        errorCode: "INVALID_REPO_NAME",
-        message: "Repository name must contain only letters, numbers, '.', '_', or '-'.",
+        errorCode: "REPO_ACCESS_REVOKED",
+        message: `LeetSync no longer has GitHub App access to ${owner}/${name}. Grant access in GitHub App settings and refresh repositories.`,
       };
     }
-
-    try {
-      const response = await this._fetch(`${GITHUB_API_BASE}/user/repos`, {
-        method: "POST",
-        headers: {
-          ...this._headers(token),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          name: cleanName,
-          description,
-          private: Boolean(isPrivate),
-          auto_init: Boolean(autoInit),
-        }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        return {
-          success: false,
-          errorCode: "REVOKED_OR_EXPIRED",
-          message: "GitHub authorization expired or was revoked. Please sign in again.",
-        };
-      }
-
-      if (!response.ok) {
-        const msg =
-          data.errors?.[0]?.message || data.message || `Failed to create repository (HTTP ${response.status}).`;
-        return { success: false, errorCode: "CREATE_FAILED", message: msg };
-      }
-
-      const repo = {
-        id: data.id,
-        fullName: data.full_name,
-        owner: data.owner?.login || "",
-        name: data.name,
-        isPrivate: Boolean(data.private),
-        defaultBranch: data.default_branch || "main",
-        selectedBranch: data.default_branch || "main",
-        htmlUrl: data.html_url || "",
-        isLeetSyncRepo: false,
-      };
-
-      await this.selectRepository(repo);
-      return { success: true, repo };
-    } catch (err) {
+    if (!match.canPush) {
       return {
         success: false,
-        errorCode: "NETWORK_ERROR",
-        message: `Network error creating repository: ${err.message}`,
+        errorCode: "INSUFFICIENT_REPO_PERMISSIONS",
+        message: `Write access (Contents: Read and write) is missing for ${owner}/${name}.`,
       };
     }
+    return { success: true, repo: match };
+  }
+
+  /**
+   * Repository creation is user-controlled via GitHub web UI so LeetSync never
+   * requests broad account/repo administration permissions.
+   */
+  async createRepository() {
+    return {
+      success: false,
+      errorCode: "USE_GITHUB_WEB_CREATE",
+      createUrl: "https://github.com/new",
+      message:
+        "Create your repository on GitHub (https://github.com/new), grant LeetSync GitHub App access to it, and click Refresh Repositories.",
+    };
   }
 
   /**
@@ -308,6 +397,7 @@ export class RepositoryManager {
 
     const defaultBranch = repo.defaultBranch || "main";
     const selected = {
+      installationId: repo.installationId ?? null,
       fullName: repo.fullName || `${repo.owner}/${repo.name}`,
       owner: repo.owner,
       name: repo.name,

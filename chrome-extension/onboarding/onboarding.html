@@ -35,10 +35,14 @@
         <button id="ob-gh-signout" class="btn btn-secondary" type="button">Switch Account / Sign Out</button>
       </div>
       <div id="ob-gh-form">
-        <p id="ob-oauth-mode" class="hint">Loading OAuth configuration...</p>
+        <p id="ob-oauth-mode" class="hint">Loading GitHub App configuration...</p>
         <label class="field">
-          <span>Custom GitHub OAuth Client ID (Optional)</span>
-          <input id="ob-client-id" type="text" placeholder="Leave blank for default, or enter Ov23li..." autocomplete="off" />
+          <span>Custom GitHub App Client ID (Optional)</span>
+          <input id="ob-client-id" type="text" placeholder="Leave blank for built-in, or enter Iv23li..." autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Custom GitHub App Install URL (Optional, e.g. https://github.com/apps/leetsync-dev/installations/new)</span>
+          <input id="ob-install-url" type="text" placeholder="https://github.com/apps/<your-app>/installations/new" autocomplete="off" />
         </label>
         <button id="ob-start-flow" class="btn btn-primary" type="button">Start GitHub Sign-In</button>
         <div id="ob-device-box" class="device-box hidden">
@@ -57,19 +61,20 @@
       </div>
     </section>
 
-    <!-- Step 2: Select or Create Repository -->
+    <!-- Step 2: Install GitHub App & Select Repository -->
     <section class="card step-panel hidden" data-panel="2">
-      <h2>Step 2: Select or Create Repository</h2>
-      <p class="hint">Choose an existing LeetSync repository or create a new one.</p>
-      <button id="ob-load-repos" class="btn btn-secondary" type="button">Load My GitHub Repositories</button>
+      <h2>Step 2: Install GitHub App &amp; Select Repository</h2>
+      <p class="hint">
+        Install the LeetSync GitHub App and grant access <strong>only to your intended LeetCode solutions repository</strong> (Contents: Read &amp; Write, Metadata: Read-only). Organization repositories may require admin approval.
+      </p>
       <div class="field-inline">
-        <select id="ob-repo-select" aria-label="GitHub repositories"></select>
-        <button id="ob-select-repo" class="btn btn-primary" type="button">Use Selected</button>
+        <a id="ob-install-app-link" class="btn btn-secondary" href="https://github.com/settings/installations" target="_blank" rel="noreferrer">Install / Configure GitHub App</a>
+        <a class="btn btn-secondary" href="https://github.com/new" target="_blank" rel="noreferrer">Create Repository on GitHub</a>
+        <button id="ob-load-repos" class="btn btn-secondary" type="button">Refresh Authorized Repositories</button>
       </div>
       <div class="field-inline">
-        <input id="ob-new-repo-name" type="text" placeholder="leetcode-solutions" aria-label="New repository name" />
-        <label class="checkbox-label"><input id="ob-new-repo-private" type="checkbox" checked /> Private</label>
-        <button id="ob-create-repo" class="btn btn-secondary" type="button">Create Repository</button>
+        <select id="ob-repo-select" aria-label="Authorized GitHub repositories"></select>
+        <button id="ob-select-repo" class="btn btn-primary" type="button">Use Selected</button>
       </div>
       <p id="ob-repo-chosen" class="hint">No repository selected yet.</p>
       <div class="nav-row">

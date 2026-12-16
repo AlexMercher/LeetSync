@@ -19,7 +19,11 @@
 
 ## Credential & Data Handling
 
-- GitHub OAuth Device Flow uses a public `client_id` with **no embedded `client_secret`**.
+- GitHub App Device Flow uses a public `client_id` with **no embedded `client_secret`**, **no private key**, and **no broad OAuth `scope=repo`**.
+- Permissions are scoped to **Contents: Read and write** and **Metadata: Read-only** on user-selected repositories via `/user/installations` and `/user/installations/{id}/repositories`.
+- Expiring `ghu_` user access tokens (8h) and rotating `ghr_` refresh tokens are renewed safely with an in-flight concurrency lock.
+- Legacy broad-scope `gho_` tokens are rejected and require re-authentication via the GitHub App.
+- **Residual Risk**: Any public `client_id` can be extracted from a distributed Chrome extension `.crx`; Device Flow impersonation/phishing risks remain possible, and release-time injection is repository hygiene rather than a cryptographic boundary.
 - AI uses Bring Your Own Key (BYOK) exclusively and is disabled by default.
 - `chrome.storage.local` is not an encrypted credential vault; this limitation is disclosed in Settings and `PRIVACY_POLICY.md`.
 - DOM rendering uses `textContent` (no `innerHTML` with untrusted LeetCode or AI text).

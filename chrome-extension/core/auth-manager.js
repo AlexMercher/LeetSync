@@ -9,14 +9,13 @@
  * No confidential client_secret is ever embedded or required.
  */
 
-import { resolveGitHubClientId } from "./oauth-config.js";
+import { resolveGitHubAppConfig } from "./oauth-config.js";
+import { isLegacyOAuthToken } from "../storage/storage-manager.js";
 
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15000;
-
-export const DEFAULT_GITHUB_SCOPES = "repo";
 
 async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
@@ -36,22 +35,30 @@ export class AuthManager {
   constructor(storageManager, fetchImpl = null) {
     this.storage = storageManager;
     this._fetch = fetchImpl || globalThis.fetch.bind(globalThis);
+    this._refreshPromise = null;
   }
 
   /**
-   * Starts GitHub Device Authorization Flow.
-   * Requires a GitHub OAuth App client_id with Device Flow enabled.
+   * Starts GitHub App Device Authorization Flow (no broad OAuth scope=repo, no client_secret).
+   * Permissions are governed by the GitHub App's repository-scoped permissions.
    *
-   * @param {string} clientId
-   * @param {string} [scope]
+   * @param {string} [clientIdOverride]
+   * @param {string} [installUrlOverride]
    */
-  async startDeviceFlow(clientIdOverride = "", scope = DEFAULT_GITHUB_SCOPES) {
+  async startDeviceFlow(clientIdOverride = "", installUrlOverride = "") {
     const prefs = await this.storage.getPreferences();
     const candidateOverride =
       typeof clientIdOverride === "string" && clientIdOverride.trim()
         ? clientIdOverride
         : prefs.githubClientId || "";
-    const resolved = resolveGitHubClientId(candidateOverride);
+    const candidateInstall =
+      typeof installUrlOverride === "string" && installUrlOverride.trim()
+        ? installUrlOverride
+        : prefs.githubInstallUrl || "";
+    const resolved = resolveGitHubAppConfig({
+      customClientId: candidateOverride,
+      customInstallUrl: candidateInstall,
+    });
 
     if (!resolved.clientId) {
       return {
@@ -59,16 +66,16 @@ export class AuthManager {
         errorCode: "MISSING_CLIENT_ID",
         mode: resolved.mode,
         message:
-          "No Production GitHub OAuth Client ID is configured yet, and no Development Client ID override was provided. Enter a GitHub OAuth App Client ID with Device Flow enabled (no client secret needed).",
+          "GitHub App Client ID is required. Production Client ID is not configured in source; enter your GitHub App Client ID with Device Flow enabled (no client secret needed).",
       };
     }
 
     const cleanClientId = resolved.clientId;
 
     try {
+      // GitHub App Device Flow uses client_id only (permissions come from the GitHub App)
       const body = new URLSearchParams({
         client_id: cleanClientId,
-        scope,
       });
 
       const response = await fetchWithTimeout(this._fetch, GITHUB_DEVICE_CODE_URL, {
@@ -104,6 +111,7 @@ export class AuthManager {
 
       await this.storage.savePreferences({
         githubClientId: resolved.mode === "development_override" ? cleanClientId : "",
+        githubInstallUrl: resolved.installUrl || "",
       });
       await this.storage.saveAuth({ deviceFlow });
 
@@ -219,6 +227,7 @@ export class AuthManager {
         : 0;
 
       await this.storage.saveAuth({
+        authKind: "github_app",
         accessToken: data.access_token,
         refreshToken: data.refresh_token || "",
         expiresAt,
@@ -316,13 +325,27 @@ export class AuthManager {
   }
 
   /**
-   * Refreshes an expiring GitHub user-to-server access token using refresh_token
-   * (public client flow, no client_secret). Clears auth if refresh fails or expired.
+   * Refreshes an expiring GitHub App user access token using rotating refresh_token
+   * (public client flow, no client_secret). Deduplicates concurrent refresh calls
+   * so rotating refresh tokens are never consumed twice.
    */
   async refreshAccessToken() {
+    if (this._refreshPromise) {
+      return this._refreshPromise;
+    }
+    this._refreshPromise = this._doRefreshAccessToken().finally(() => {
+      this._refreshPromise = null;
+    });
+    return this._refreshPromise;
+  }
+
+  async _doRefreshAccessToken() {
     const auth = await this.storage.getAuth();
     const prefs = await this.storage.getPreferences();
-    const resolved = resolveGitHubClientId(prefs.githubClientId || "");
+    const resolved = resolveGitHubAppConfig({
+      customClientId: prefs.githubClientId || "",
+      customInstallUrl: prefs.githubInstallUrl || "",
+    });
 
     if (!auth.refreshToken || !resolved.clientId) {
       await this.storage.clearAuth();
@@ -374,6 +397,7 @@ export class AuthManager {
         : auth.refreshTokenExpiresAt;
 
       await this.storage.saveAuth({
+        authKind: "github_app",
         accessToken: data.access_token,
         refreshToken: data.refresh_token || auth.refreshToken,
         expiresAt,
@@ -394,25 +418,42 @@ export class AuthManager {
   }
 
   /**
+   * Returns a valid, non-expired GitHub App user access token (refreshing if needed).
+   * Rejects legacy broad-scope OAuth tokens so they cannot be silently reused.
+   */
+  async getValidAccessToken() {
+    let auth = await this.storage.getAuth();
+    if (!auth.accessToken) {
+      return { success: false, status: "unauthenticated", message: "Sign in to GitHub first." };
+    }
+    if (isLegacyOAuthToken(auth)) {
+      return {
+        success: false,
+        status: "legacy_migration_required",
+        message:
+          "Your previous session used broad OAuth permissions. Re-authenticate with the repository-scoped LeetSync GitHub App.",
+      };
+    }
+    if (auth.expiresAt && Date.now() >= auth.expiresAt - 60000) {
+      const refreshed = await this.refreshAccessToken();
+      if (!refreshed.success) return refreshed;
+      auth = await this.storage.getAuth();
+    }
+    return { success: true, accessToken: auth.accessToken };
+  }
+
+  /**
    * Validates the currently stored token against GitHub, refreshing automatically
    * if expiring/expired and a refresh token is available.
    */
   async validateStoredToken() {
-    let auth = await this.storage.getAuth();
-    if (!auth.accessToken) {
-      return { success: false, status: "unauthenticated", message: "Not signed in to GitHub." };
+    const tokenRes = await this.getValidAccessToken();
+    if (!tokenRes.success) {
+      return tokenRes;
     }
 
-    // Proactively refresh if within 60s of expiry
-    if (auth.expiresAt && Date.now() >= auth.expiresAt - 60000) {
-      const refreshed = await this.refreshAccessToken();
-      if (!refreshed.success) {
-        return refreshed;
-      }
-      auth = await this.storage.getAuth();
-    }
-
-    const result = await this.fetchAuthenticatedUser(auth.accessToken);
+    const auth = await this.storage.getAuth();
+    const result = await this.fetchAuthenticatedUser(tokenRes.accessToken);
     if (result.status === "revoked_or_expired") {
       if (auth.refreshToken) {
         const refreshed = await this.refreshAccessToken();

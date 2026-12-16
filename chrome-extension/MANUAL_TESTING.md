@@ -5,8 +5,11 @@ Because live Chrome, GitHub, LeetCode, and AI provider integrations cannot run i
 1. **Unpacked Load & Startup**:
    - Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, select `LeetSync/chrome-extension/`.
    - Confirm no manifest errors, service worker starts cleanly, and Onboarding opens on fresh install.
-2. **GitHub OAuth Device Flow**:
-   - Enter your GitHub OAuth App **Client ID** (or configure `PRODUCTION_GITHUB_CLIENT_ID`), complete Device Flow at `https://github.com/login/device`, and select a dedicated test repository.
+2. **GitHub App Device Flow & Installation**:
+   - Register a Dev GitHub App (`Contents: Read & write`, `Metadata: Read-only`, Device Flow & Expiring Tokens enabled), enter its **Client ID** and **Install URL**, and complete Device Flow at `https://github.com/login/device`.
+   - Click **Install / Configure GitHub App**, grant access to a dedicated test repository only, click **Refresh Authorized Repositories**, and select it.
+   - Verify unauthorized repositories do not appear and revoking repository access on GitHub blocks commits with a clear error.
+   - Test token refresh (`expiresAt` expiry) and creating a new repository via `https://github.com/new` + refreshing.
 3. **One-Click Sync (Mode A — Accepted Submission)**:
    - Open a solved LeetCode problem (e.g. `https://leetcode.com/problems/two-sum/`).
    - Click the **LeetSync** toolbar icon. Confirm synchronization starts automatically, extracts your accepted submission, opens the manual/AI explanation flow, and publishes a single atomic commit (`solution.<ext>`, `README.md`, `.leetsync-state.json`, root `README.md`).
