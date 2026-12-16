@@ -1,10 +1,8 @@
-# LeetSync Chrome Extension (Phases 18–20)
+# LeetSync Chrome Extension
 
-A standalone, zero-build Manifest V3 Chrome extension for LeetSync. Clicking the LeetSync toolbar icon on any supported LeetCode problem page automatically initiates synchronization (or prompts when user input is needed), generates manual or optional BYOK AI explanations, and publishes atomic multi-file commits to GitHub with full desktop repository compatibility.
+A standalone, zero-build Manifest V3 Chrome extension distributed directly via `chrome-extension/` in the LeetSync repository. Clicking the LeetSync toolbar icon on any supported LeetCode problem page initiates synchronization, supports manual or optional experimental BYOK AI explanations, and publishes atomic multi-file commits to GitHub with full LeetSync Desktop compatibility.
 
-> **Status**: **Implementation-complete, integration-unverified** (33/33 extension unit tests and 64/64 desktop compatibility tests pass with mocked external APIs; live Chrome, GitHub, LeetCode, and AI provider integration remains pending, and `PRODUCTION_GITHUB_CLIENT_ID` must be configured before public release).
-
-See also: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) · [SECURITY.md](SECURITY.md) · [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) · [MANUAL_TESTING.md](MANUAL_TESTING.md) · [COMPATIBILITY.md](COMPATIBILITY.md)
+See also: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) · [SECURITY.md](SECURITY.md) · [MANUAL_TESTING.md](MANUAL_TESTING.md) · [COMPATIBILITY.md](COMPATIBILITY.md)
 
 ---
 
@@ -18,18 +16,28 @@ See also: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) · [SECURITY.md](SECURITY.md) �
 
 ---
 
-## GitHub Application Configuration (Production vs Development)
+## GitHub App Configuration (Production vs Development)
 
-LeetSync uses **GitHub OAuth 2.0 Device Authorization Flow** (public client — no `client_secret` is embedded or required). It supports two configuration modes in [`core/oauth-config.js`](core/oauth-config.js):
+LeetSync uses **GitHub App User Authorization via Device Flow** (public client — no `client_secret`, no private key, and no broad OAuth `scope=repo`). Repository access is strictly scoped to **Contents: Read and write** and **Metadata: Read-only** on repositories you explicitly authorize when installing the LeetSync GitHub App.
 
-1. **Production Mode**: Set `PRODUCTION_GITHUB_CLIENT_ID` in `core/oauth-config.js` before packaging/distributing so end users can sign in with one click without registering their own GitHub OAuth App. (Currently unset `""` in source until the maintainer registers the production OAuth App.)
-2. **Development Mode (Custom Override)**: Developers/testers can enter a custom public **Client ID** in Onboarding or Settings to override the production Client ID.
+1. **Production Mode**: `PRODUCTION_GITHUB_CLIENT_ID` and `PRODUCTION_GITHUB_APP_INSTALL_URL` remain empty (`""`) in tracked source and are injected into a temporary staging copy during release packaging (`scripts/package-release.py`).
+2. **Development Mode**: Contributors register their own development GitHub App (`LeetSync Dev`) and enter its public **Client ID** and **Install URL** in Onboarding or Settings.
 
-To register a GitHub OAuth App:
-1. Go to GitHub **Settings → Developer settings → OAuth Apps → New OAuth App**.
-2. Set **Application name** (e.g., `LeetSync Extension`), **Homepage URL**, and **Authorization callback URL** (e.g., `https://github.com`).
-3. Register the application, then check **Enable Device Flow** on the OAuth App settings page and save.
-4. Copy the public **Client ID** (e.g., `Ov23li...`) into `PRODUCTION_GITHUB_CLIENT_ID` (for distribution) or the Development Override field in Settings/Onboarding.
+### Registering a GitHub App (`LeetSync Dev` / `LeetSync`)
+1. Go to GitHub **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Set **GitHub App name** and **Homepage URL**; disable **Webhook → Active**.
+3. Under **Identifying and authorizing users**, check **Enable Device Flow** and keep **Expire user authorization tokens** enabled.
+4. Under **Repository permissions**, set **Contents: Read and write** and **Metadata: Read-only** (leave all other permissions as No access).
+5. For the production app, select **Any account** under *Where can this GitHub App be installed?*.
+6. Copy the public **Client ID** (`Iv23li...`) and **Public link** (`https://github.com/apps/<slug>/installations/new`).
+
+> **Residual Security Notice**: A public GitHub App `client_id` can still be extracted from a distributed Chrome extension package (`.crx`). Device Flow impersonation/phishing risks remain possible if an attacker reuses the public `client_id`; users should always verify the app name and repository selection on `github.com`.
+
+## GitHub App Installation, Repository Creation & Migration
+
+- **Installation**: After Device Flow authorization, click **Install / Configure GitHub App** to install LeetSync on **only your intended LeetCode repository**, then click **Refresh Authorized Repositories**.
+- **Repository Creation**: Click **Create Repository on GitHub** (`https://github.com/new`), create your repository, grant LeetSync GitHub App access to it, and refresh.
+- **Migrating from Legacy OAuth**: Existing `gho_` broad-scope OAuth sessions are detected automatically and cannot be reused; Onboarding guides you to re-authenticate with the GitHub App while preserving your preferences and drafts. Afterwards, you may revoke the old OAuth App in GitHub **Settings → Applications → Authorized OAuth Apps**.
 
 ---
 
